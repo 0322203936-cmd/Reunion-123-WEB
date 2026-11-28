@@ -18,7 +18,9 @@ const CosechaCor = require('./cosechaCor');
 const HEADERS = ['STATUS', 'Distribuidor', 'Cust Name', 'No.', 'CATEGORIA', 'FLOR', 'Flor Color', 'Descripcion', 'Load Date',
   '#cajas', 'Prod', 'Term', '#Ramos', 'Ramos/Cajas', 'Total Tallos 1', 'Fecha Produccion', 'Caja', 'prioridad', 'Semana Prod',
   'Status orden (Formula)', 'Flor General (Formula)', 'Semana Load', 'Status orden', 'Flor General', 'Total de tallos 2',
-  'Finca', 'Flor y Color', 'Flor 123'];
+  'Finca', 'Flor y Color', 'Flor 123', 'Grado'];
+// Grado (last, so no column moves): Inventario / Inventario Viernes = column G (grado of POSCO's report);
+// Proyeccion = Grado of Plan de cosecha; Requerimiento: empty (the orders bring no grade)
 const COL = Object.fromEntries(HEADERS.map((h, i) => [h, i]));
 const EPOCH = Date.UTC(1899, 11, 30);
 
@@ -216,6 +218,7 @@ function tabProyeccionRows(found, flagOf, onlySat) {
       row[COL['Flor y Color']] = florYColor(flor123);
       // not in Append: only for the TD sheet of Plan de cosecha (server.js)
       row.extra = { VARIEDAD: head.variedad ? v(head.variedad, r) ?? null : null, Grado: head.grado ? v(head.grado, r) ?? null : null };
+      row[COL.Grado] = text(row.extra.Grado).trim() || null;
       return row;
     };
     for (const w of weekCols) {
@@ -307,6 +310,7 @@ function inventarioRows(reunionBook, flagOf, products, sheetName = 'Inventario',
     row[COL['Total de tallos 2']] = 0;
     row[COL['Flor 123']] = key ? products.get(key) : null;
     row[COL['Flor y Color']] = key ? florYColor(products.get(key)) : (withColor || null);
+    row[COL.Grado] = text(v('G', r)).trim() || null;
     out.push(row);
   }
   return out;
