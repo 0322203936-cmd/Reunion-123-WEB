@@ -1700,8 +1700,11 @@
     if (!td || e.target.closest('button')) return;
     const sheetName = App().getActiveSheet();
     const p = pivots().find(x => PANEL_PIVOTS.has(x.id) && x.sheet === sheetName);
-    if (!p || !panelState[p.id] || panelState[p.id].sheet !== sheetName) return;
-    openDesglose(p.id, td.dataset.coord, td);
+    const st = p && panelState[p.id];
+    // a flower's number opens it; any other cell (outside the table, a customer row, a 0 or empty) closes it
+    const v = st && st.sheet === sheetName ? ((wb().sheets[sheetName].cells[td.dataset.coord] || {}).v) : null;
+    if (st && st.cells[td.dataset.coord] && typeof v === 'number' && v !== 0) openDesglose(p.id, td.dataset.coord, td);
+    else if (dgPanel) closeDesglose();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && dgPanel) closeDesglose(); });
   // another sheet or book: the panel belongs to the table it came from
