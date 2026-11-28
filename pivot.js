@@ -32,6 +32,11 @@
   // that week) is painted orange instead of red. Only the colour changes; one week of carry (no shelf-life data yet).
   const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp']);
   const ORANGE = { bg: '#fcd5b4', color: '#974706' };
+  // Desglose: clicking a number of a flower's row (first row field) opens a panel on the right with what makes
+  // that week: Corte / Compra by Flor 123, Inventario by Flor 123 + Grado, the requirement (FIRME / ESTIMADO, by
+  // customer) and dif. Uses this computer's filters and Corte Diario / Semanal, like the table.
+  const PANEL_PIVOTS = new Set(['pv_weeks_orders']);
+  const panelState = {}; // pivot id -> { cells: { coord: { flor, week } }, view, cut } of what is drawn now
 
   function escapeHtml(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -568,6 +573,12 @@
         } else {
           emitValues(ch.records, style);
           if (depth === 0) markCarry(ch.records, rr);
+          if (depth === 0 && PANEL_PIVOTS.has(p.id) && colFields.length && grid[rr]) {
+            columns.forEach((col, i) => {
+              const cell = grid[rr][lab + i];
+              if (cell && !col.grand && col.leaf.path && col.leaf.path.length) cell.info = { flor: ch.value, week: col.leaf.path[0] };
+            });
+          }
           rr++;
         }
         if (open) walkTree(ch, depth + 1);
@@ -736,6 +747,9 @@
     }
     let maxC = 0;
     p.toggles = {};
+    // the last output written is the one on screen (shared, then this computer's own view)
+    const panelCells = {};
+    if (PANEL_PIVOTS.has(p.id)) panelState[p.id] = { cells: panelCells, view: p, cut, sheet: p.sheet };
     grid.forEach((row, i) => {
       if (!row) return;
       row.forEach((cell, j) => {
@@ -743,6 +757,7 @@
         maxC = Math.max(maxC, j);
         const coord = `${indexToCol(left + j)}${top + i}`;
         if (cell.toggle) p.toggles[coord] = cell.toggle;
+        if (cell.info) panelCells[coord] = cell.info;
         const entry = {};
         if (cell.v !== null && cell.v !== undefined && cell.v !== '') entry.v = cell.v;
         if (cell.s && Object.keys(cell.s).length) entry.s = JSON.parse(JSON.stringify(cell.s));
@@ -1576,6 +1591,129 @@
     refreshLive();
   })();
   window.addEventListener('mauri:workbook-switch', () => setTimeout(refreshLive, 0));
+
+  // ---------------------------------------------------------------- desglose panel (PANEL_PIVOTS)
+  const fmtN = n => Math.round(n).toLocaleString('en-US');
+  const txt = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+  function desglose(st, info) {
+    const view = st.view;
+    const rowField = (view.rows || [])[0];
+    const colField = (view.cols || [])[0];
+    const { records } = readSource(view);
+    const recs = records.filter(rec => passesFilters(view, rec, st.cut)
+      && itemKey(rec[rowField]) === itemKey(info.flor) && itemKey(rec[colField]) === itemKey(info.week));
+    const supply = new Map(); // Distribuidor -> { total, items: Map(label -> n) }
+    const clients = new Map();
+    let req = 0, firme = 0, estimado = 0;
+    for (const rec of recs) {
+      const t1 = Number(rec['Total Tallos 1']) || 0;
+      const t2 = Number(rec['Total de tallos 2']) || 0;
+      if (txt(rec.STATUS).toLowerCase() === 'requerimiento') {
+        req += t2;
+        if (/estimado/i.test(txt(rec['Status orden (Formula)']))) estimado += t2; else firme += t2;
+        const c = txt(rec['Cust Name']) || '(sin cliente)';
+        clients.set(c, (clients.get(c) || 0) + t2);
+        continue;
+      }
+      if (!t1) continue;
+      const d = txt(rec.Distribuidor).toUpperCase() || 'OTRO';
+      const g = supply.get(d) || { total: 0, items: new Map() };
+      g.total += t1;
+      const name = txt(rec['Flor 123']) || txt(`${txt(rec.FLOR)} ${txt(rec['Flor Color'])}`);
+      const label = d.startsWith('INVENTARIO') && txt(rec.Grado) ? `${name}\u0001Grado ${txt(rec.Grado)}` : name;
+      g.items.set(label, (g.items.get(label) || 0) + t1);
+      supply.set(d, g);
+    }
+    // customers: Galleria / Walmart stores grouped under their chain, everyone else by full name
+    const chains = new Map();
+    const singles = [];
+    for (const [name, n] of clients) {
+      const chain = /^galleria/i.test(name) ? 'Galleria' : /^walmart/i.test(name) ? 'Walmart' : null;
+      if (!chain) { singles.push({ name, n }); continue; }
+      const c = chains.get(chain) || { name: chain, n: 0, stores: [] };
+      c.n += n; c.stores.push({ name, n });
+      chains.set(chain, c);
+    }
+    const custs = [...chains.values(), ...singles].sort((a, b) => b.n - a.n);
+    const order = ['CORTE', 'COMPRA', 'INVENTARIO', 'INVENTARIO VIERNES'];
+    const groups = [...supply.entries()].sort((a, b) => {
+      const ia = order.indexOf(a[0]), ib = order.indexOf(b[0]);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a[0].localeCompare(b[0]);
+    });
+    const oferta = groups.reduce((s, [, g]) => s + g.total, 0);
+    return { groups, oferta, req, firme, estimado, custs, dif: oferta - req };
+  }
+  function panelHtml(info, d) {
+    const row = (l, n, cls = '') => `<div class="pv-dg-row ${cls}"><span>${l}</span><span>${n}</span></div>`;
+    let h = `<div class="pv-dg-head"><span>${escapeHtml(itemLabel(info.flor))} · Semana ${escapeHtml(itemLabel(info.week))}</span>`
+      + `<button type="button" class="pv-dg-close" title="Cerrar">×</button></div>`;
+    for (const [dist, g] of d.groups) {
+      h += row(escapeHtml(dist), fmtN(g.total), 'pv-dg-group');
+      for (const [label, n] of [...g.items.entries()].sort((a, b) => b[1] - a[1])) {
+        const [name, grado] = label.split('\u0001');
+        h += row(`${escapeHtml(name)}${grado ? ` <em>${escapeHtml(grado)}</em>` : ''}`, fmtN(n), 'pv-dg-item');
+      }
+    }
+    if (!d.groups.length) h += row('Sin oferta esta semana', '', 'pv-dg-item');
+    h += '<div class="pv-dg-sep"></div>' + row('Oferta total', fmtN(d.oferta), 'pv-dg-group');
+    h += row('Requerimiento', d.req ? `-${fmtN(d.req)}` : '0', 'pv-dg-group pv-dg-neg');
+    h += row('FIRME', d.firme ? `-${fmtN(d.firme)}` : '0', 'pv-dg-item') + row('ESTIMADO', d.estimado ? `-${fmtN(d.estimado)}` : '0', 'pv-dg-item');
+    if (d.custs.length) h += '<div class="pv-dg-sub">Por cliente</div>';
+    for (const c of d.custs) {
+      if (!c.stores) { h += row(escapeHtml(c.name), `-${fmtN(c.n)}`, 'pv-dg-item'); continue; }
+      h += `<details class="pv-dg-chain"><summary>${row(`${escapeHtml(c.name)} (${c.stores.length} ${c.stores.length === 1 ? 'tienda' : 'tiendas'})`, `-${fmtN(c.n)}`, 'pv-dg-item')}</summary>`;
+      for (const s of c.stores.sort((a, b) => b.n - a.n)) h += row(escapeHtml(s.name), `-${fmtN(s.n)}`, 'pv-dg-store');
+      h += '</details>';
+    }
+    h += '<div class="pv-dg-sep"></div>' + row('dif', `${d.dif > 0 ? '+' : ''}${fmtN(d.dif)}`, `pv-dg-total ${d.dif < 0 ? 'pv-dg-neg' : 'pv-dg-pos'}`);
+    return h;
+  }
+  let dgPanel = null;
+  let dgOpen = null; // { id, coord }
+  function closeDesglose() {
+    if (dgPanel) dgPanel.remove();
+    dgPanel = null;
+    dgOpen = null;
+    document.querySelectorAll('.excel-grid td.pv-dg-on').forEach(td => td.classList.remove('pv-dg-on'));
+  }
+  function openDesglose(id, coord, td) {
+    const st = panelState[id];
+    const info = st && st.cells[coord];
+    if (!info) return false;
+    let d;
+    try { d = desglose(st, info); } catch (err) { App().toast(err.message, true); return false; }
+    if (!dgPanel) {
+      dgPanel = document.createElement('div');
+      dgPanel.className = 'pv-dg-panel';
+      dgPanel.addEventListener('click', e => { if (e.target.closest('.pv-dg-close')) closeDesglose(); });
+      document.body.appendChild(dgPanel);
+    }
+    dgPanel.innerHTML = panelHtml(info, d);
+    dgOpen = { id, coord };
+    document.querySelectorAll('.excel-grid td.pv-dg-on').forEach(x => x.classList.remove('pv-dg-on'));
+    if (td) td.classList.add('pv-dg-on');
+    return true;
+  }
+  document.addEventListener('click', e => {
+    const td = e.target.closest && e.target.closest('.excel-grid td[data-coord]');
+    if (!td || e.target.closest('button')) return;
+    const sheetName = App().getActiveSheet();
+    const p = pivots().find(x => PANEL_PIVOTS.has(x.id) && x.sheet === sheetName);
+    if (!p || !panelState[p.id] || panelState[p.id].sheet !== sheetName) return;
+    openDesglose(p.id, td.dataset.coord, td);
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && dgPanel) closeDesglose(); });
+  // another sheet or book: the panel belongs to the table it came from
+  window.addEventListener('mauri:workbook-switch', closeDesglose);
+  setInterval(() => {
+    if (!dgOpen) return;
+    const st = panelState[dgOpen.id];
+    if (!st || App().getActiveSheet() !== st.sheet) closeDesglose();
+    else {
+      const td = document.querySelector(`.excel-grid td[data-coord="${dgOpen.coord}"]`);
+      if (td && !td.classList.contains('pv-dg-on')) td.classList.add('pv-dg-on');
+    }
+  }, 700);
 
   window.MauriPivot = { onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();

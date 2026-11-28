@@ -2603,3 +2603,25 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
 
 /* Plan de cosecha: week total whose days don't add up to it (weeks.js) */
 td.wk-off { background: #fde2e2 !important; color: #c00000 !important; font-weight: 700; }
+
+/* Requerimiento Vs Proyeccion, Weeks x FechaProduccion Orders: desglose of a flower's week (pivot.js) */
+.pv-dg-panel { position: fixed; right: 12px; top: 120px; width: 330px; max-height: calc(100vh - 170px); overflow: auto; z-index: 900;
+  background: #fff; border: 1px solid #9ca3af; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 8px 12px; font-size: 12px; line-height: 1.55; color: #1f2937; }
+.pv-dg-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.pv-dg-close { border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: #6b7280; }
+.pv-dg-row { display: flex; justify-content: space-between; gap: 10px; }
+.pv-dg-row > span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-dg-group { font-weight: 700; margin-top: 4px; }
+.pv-dg-item { padding-left: 10px; color: #4b5563; }
+.pv-dg-item em { font-style: normal; color: #1f4e78; font-weight: 600; }
+.pv-dg-store { padding-left: 22px; color: #6b7280; }
+.pv-dg-sub { padding-left: 10px; color: #6b7280; margin-top: 2px; }
+.pv-dg-sep { border-top: 1px solid #d1d5db; margin: 6px 0; }
+.pv-dg-neg { color: #9c0006; }
+.pv-dg-pos { color: #166534; }
+.pv-dg-total { font-weight: 700; font-size: 13px; }
+.pv-dg-chain > summary { list-style: none; cursor: pointer; }
+.pv-dg-chain > summary::-webkit-details-marker { display: none; }
+.pv-dg-chain > summary .pv-dg-item > span:first-child::after { content: ' \203A'; }
+.pv-dg-chain[open] > summary .pv-dg-item > span:first-child::after { content: ' \2304'; }
+.excel-grid td.pv-dg-on { outline: 2px solid #2563eb; outline-offset: -2px; }
