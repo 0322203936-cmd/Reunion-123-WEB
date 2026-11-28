@@ -2625,3 +2625,6 @@ td.wk-off { background: #fde2e2 !important; color: #c00000 !important; font-weig
 .pv-dg-chain > summary .pv-dg-item > span:first-child::after { content: ' \203A'; }
 .pv-dg-chain[open] > summary .pv-dg-item > span:first-child::after { content: ' \2304'; }
 .excel-grid td.pv-dg-on { outline: 2px solid #2563eb; outline-offset: -2px; }
+/* the desglose sits to the left of the field list (open: 300px, shrunk to its strip: 28px), never on top of it */
+body.pv-panel-open .pv-dg-panel { right: 312px; }
+body.pv-panel-open.pv-panel-min .pv-dg-panel { right: 40px; }
