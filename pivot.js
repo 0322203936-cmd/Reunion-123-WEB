@@ -33,7 +33,7 @@
   const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp']);
   const ORANGE = { bg: '#fcd5b4', color: '#974706' };
   // Desglose: clicking a number of a flower's row (first row field) opens a panel on the right with what makes
-  // that week: Corte / Compra by Flor 123, Inventario by Flor 123 + Grado, the requirement (FIRME / ESTIMADO, by
+  // that week: Corte / Compra / Inventario by Flor 123 + Grado (when it has one), the requirement (FIRME / ESTIMADO, by
   // customer) and dif. Uses this computer's filters and Corte Diario / Semanal, like the table.
   const PANEL_PIVOTS = new Set(['pv_weeks_orders']);
   const panelState = {}; // pivot id -> { cells: { coord: { flor, week } }, view, cut } of what is drawn now
@@ -1620,7 +1620,8 @@
       const g = supply.get(d) || { total: 0, items: new Map() };
       g.total += t1;
       const name = txt(rec['Flor 123']) || txt(`${txt(rec.FLOR)} ${txt(rec['Flor Color'])}`);
-      const label = d.startsWith('INVENTARIO') && txt(rec.Grado) ? `${name}\u0001Grado ${txt(rec.Grado)}` : name;
+      // with its grade when it has one (Inventario from POSCO, Corte / Compra from Plan de cosecha's Grado)
+      const label = txt(rec.Grado) ? `${name}\u0001Grado ${txt(rec.Grado)}` : name;
       g.items.set(label, (g.items.get(label) || 0) + t1);
       supply.set(d, g);
     }
