@@ -722,7 +722,19 @@
           if (s && reuCols) reuFillCols(rr, s, style);
           rr++;
         }
+        const blockTop = rr - 1; // (the flower's row: rr already moved past it)
         if (open) walkTree(ch, depth + 1);
+        // Reunion view: an opened flower is boxed — thick line above it and below its last product
+        if (reuCols && depth === 0 && open && !valuesInRows) {
+          const width = lab + columns.length;
+          for (let c = 0; c < width; c++) {
+            for (const [r, side] of [[blockTop, 'top'], [rr - 1, 'bottom']]) {
+              if (!grid[r] || !grid[r][c]) put(r, c, null, {});
+              const cell = grid[r][c];
+              cell.s = { ...(cell.s || {}), border: { ...((cell.s && cell.s.border) || {}), [side]: 'thick' } };
+            }
+          }
+        }
       }
     };
     // tabular: the first child shares its parent's row, a "Total X" row closes each group
