@@ -579,6 +579,25 @@ async function ensureGalleriaSheet(rvp) {
   broadcastBook('rvp', 'live', { deltas: {}, sheets: Object.keys(sheets), deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
 }
 
+// "Probando" (Reunion view, pivot.js REUNION_PIVOTS): a copy of "Weeks x FechaProduccion Orders" with the weeks
+// opening into their days. Made from a page, so a page left open from before it existed can save the book without
+// it: while the sheet exists, its pivot is put back (deleting the sheet on purpose leaves it gone).
+const PROBANDO_SHEET = 'Probando';
+async function ensureProbandoPivot(rvp) {
+  const pivots = Array.isArray(rvp.pivots) ? rvp.pivots : [];
+  if (!rvp.sheets[PROBANDO_SHEET] || pivots.some(p => p.id === 'pv_probando')) return;
+  const base = pivots.find(p => p.id === 'pv_weeks_orders');
+  if (!base) return;
+  const p = JSON.parse(JSON.stringify(base));
+  Object.assign(p, { id: 'pv_probando', name: PROBANDO_SHEET, sheet: PROBANDO_SHEET, cols: ['Semana Prod', 'Fecha Produccion'],
+    dateFields: [...new Set([...(p.dateFields || []), 'Fecha Produccion'])], toggles: {} });
+  delete p.area;
+  await patchWorkbook('rvp', { meta: { pivots: [...pivots, p] }, sheets: {} });
+  console.log(` ${PROBANDO_SHEET}: tabla dinámica puesta de nuevo`);
+  const { workbookName, sheetOrder, tables } = rvp;
+  broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
+}
+
 // Finca COMPRA of Plan de cosecha arrives as Distribuidor "COMPRA" (appendBuilder.js). Pivots whose
 // Distribuidor filter picks CORTE also get COMPRA, once (compraV1): if someone later unchecks COMPRA,
 // it stays unchecked. Only the filter list changes; no data is touched.
@@ -707,6 +726,7 @@ async function syncAppend(reunion, cosecha) {
   const rvp = await loadWorkbook('rvp');
   await ensureProyReqSheet(rvp);
   await ensureGalleriaSheet(rvp);
+  await ensureProbandoPivot(rvp);
   const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
   const md5 = obj => crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
   const sig = md5(sheet.cells);
