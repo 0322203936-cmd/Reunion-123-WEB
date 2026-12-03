@@ -30,7 +30,12 @@
   // Remanente (Requerimiento Vs Proyeccion, "Weeks x FechaProduccion Orders" and "Weeks x FechaProduccion"): on the first row field (Flor General)
   // a negative week whose shortage is fully covered by the surplus of the week right before (positive total of
   // that week) is painted orange instead of red. Only the colour changes; one week of carry (no shelf-life data yet).
-  const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp', 'pv_probando']);
+  const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp']);
+  // Reunion view ("Probando"): each flower gets 5 rows like the Reunion sheet: Fal (on the flower's row), Inv, Cor,
+  // Bot, Req, by week and, with the week opened, by day (Fecha Produccion). Inv = what was left the day before
+  // (today: the inventory, as in Reunion), Cor = corte + compra, Bot = Cor / 100, Req = orders, Fal = Inv + Cor - Req.
+  // The balance carries on day after day and week after week (no orange needed: it already counts the carry).
+  const REUNION_PIVOTS = new Set(['pv_probando']);
   const ORANGE = { bg: '#fcd5b4', color: '#974706' };
   // Desglose: clicking a number of a flower's row (first row field) opens a panel on the right with what makes
   // that week: Corte / Compra / Inventario by Flor 123 + Grado (when it has one), the requirement (FIRME / ESTIMADO, by
@@ -553,6 +558,74 @@
       });
     };
 
+    // Reunion view (REUNION_PIVOTS): day by day balance of a set of records over the columns' weeks and days
+    const reunion = REUNION_PIVOTS.has(p.id) && compact && colFields.length && valueList.length === 1 && !valuesInRows;
+    const REU_ROWS = [['inv', 'Inv'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req']];
+    const reuStyle = { italic: true, color: '#475569' };
+    const isReq = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
+    const isInv = rec => String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario');
+    const reuSeries = (records) => {
+      const dayField = colFields[1];
+      const buckets = new Map(); // week|day -> { inv, cor, req }
+      for (const rec of records) {
+        const k = `${itemKey(rec[colFields[0]])}|${dayField ? itemKey(rec[dayField]) : ''}`;
+        const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
+        if (isReq(rec)) b.req += Number(rec['Total de tallos 2']) || 0;
+        else if (isInv(rec)) { b.inv += Number(rec['Total Tallos 1']) || 0; b.counted = true; }
+        else b.cor += Number(rec['Total Tallos 1']) || 0;
+        buckets.set(k, b);
+      }
+      const day = {}, week = {}, total = { inv: null, cor: 0, req: 0, bot: 0, fal: 0 };
+      let carryBal = 0;
+      // as in Reunion: the inventory is the stock at the start of TODAY (the first day from today on);
+      // the days before today only show what they had
+      let stock = 0, counted = false;
+      for (const b of buckets.values()) if (b.counted) { stock += b.inv; counted = true; }
+      const today = todaySerial();
+      let started = false;
+      for (const wk of colTree.list) {
+        const wkKey = itemKey(wk.value);
+        // the plan's lines without a day count at the start of the week
+        const days = dayField ? [...wk.list].sort((a, b) => (itemKey(a.value) === '\u0000blank' ? -1 : itemKey(b.value) === '\u0000blank' ? 1 : 0)) : [{ value: undefined }];
+        const w = { inv: null, cor: 0, req: 0, bot: 0, fal: 0 };
+        for (const d of days) {
+          const k = `${wkKey}|${dayField ? itemKey(d.value) : ''}`;
+          const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
+          const dv = dayField ? d.value : null;
+          let inv = carryBal;
+          if (counted && !started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock; started = true; }
+          const fal = inv + b.cor - b.req;
+          day[k] = { inv, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
+          if (w.inv === null) w.inv = inv;
+          if (total.inv === null) total.inv = inv;
+          w.cor += b.cor; w.req += b.req; w.fal = fal;
+          carryBal = fal;
+        }
+        w.bot = w.cor / 100;
+        week[wkKey] = w;
+        total.cor += w.cor; total.req += w.req; total.fal = w.fal;
+      }
+      total.bot = total.cor / 100;
+      return { day, week, total };
+    };
+    const reuValue = (s, col, key) => {
+      let o;
+      if (col.grand || !col.leaf.path || !col.leaf.path.length) o = s.total;
+      else if (col.leaf.path.length === 1) o = s.week[itemKey(col.leaf.path[0])];
+      else o = s.day[`${itemKey(col.leaf.path[0])}|${itemKey(col.leaf.path[1])}`];
+      if (!o) return null;
+      const v = o[key];
+      if (v === null || v === undefined) return null;
+      if ((key === 'cor' || key === 'req' || key === 'bot') && !v) return null; // nothing that day: blank, like an empty cell
+      return key === 'bot' ? Math.round(v * 10) / 10 : Math.round(v);
+    };
+    const reuFill = (row, s, key, style) => columns.forEach((col, i) => {
+      const v = reuValue(s, col, key);
+      if (style) put(row, lab + i, v, style);
+      else if (grid[row] && grid[row][lab + i]) grid[row][lab + i].v = v;
+      else put(row, lab + i, v, STYLE.subtotal);
+    });
+
     // compact / outline: the parent row carries its subtotal, children follow
     const walkTree = (node, depth) => {
       for (const ch of node.list) {
@@ -579,7 +652,17 @@
               if (cell && !col.grand && col.leaf.path && col.leaf.path.length) cell.info = { flor: ch.value, week: col.leaf.path[0] };
             });
           }
+          // Reunion view: the flower's row shows Fal, then its Inv / Cor / Bot / Req rows
+          const s = depth === 0 && reunion ? reuSeries(ch.records) : null;
+          if (s) reuFill(rr, s, 'fal');
           rr++;
+          if (s) {
+            for (const [key, name] of REU_ROWS) {
+              put(rr, 0, name, indentStyle(reuStyle, depth + 1));
+              reuFill(rr, s, key, reuStyle);
+              rr++;
+            }
+          }
         }
         if (open) walkTree(ch, depth + 1);
       }
@@ -616,7 +699,8 @@
     if (p.grandRows !== false && (rowFields.length || !valueList.length)) {
       put(rr, 0, T.grand, STYLE.grand);
       for (let c = 1; c < lab; c++) put(rr, c, '', STYLE.grand);
-      if (!valuesInRows && valueList.length) columns.forEach((col, i) => put(rr, lab + i, cellValue(data, col), STYLE.grand));
+      if (reunion) { const s = reuSeries(data); columns.forEach((col, i) => put(rr, lab + i, reuValue(s, col, 'fal'), STYLE.grand)); }
+      else if (!valuesInRows && valueList.length) columns.forEach((col, i) => put(rr, lab + i, cellValue(data, col), STYLE.grand));
       else columns.forEach((_, i) => put(rr, lab + i, '', STYLE.grand));
       rr++;
     }
