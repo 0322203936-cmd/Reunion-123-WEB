@@ -564,7 +564,10 @@
     const reuStyle = { italic: true, color: '#475569' };
     const isReq = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
     const isInv = rec => String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario');
-    const reuSeries = (records) => {
+    // Reunion's Min (Append sheet's reunionMin, by flower name): taken off today's inventory, like Inv.Dispo
+    const reuMins = (wb().sheets[p.source.sheet] || {}).reunionMin || {};
+    const reuMinOf = flor => Number(reuMins[String(flor ?? '').toUpperCase().replace(/\s+/g, ' ').trim()]) || 0;
+    const reuSeries = (records, min = 0) => {
       const dayField = colFields[1];
       const buckets = new Map(); // week|day -> { inv, cor, req }
       for (const rec of records) {
@@ -593,7 +596,8 @@
           const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
           const dv = dayField ? d.value : null;
           let inv = carryBal;
-          if (counted && !started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock; started = true; }
+          // (no inventory counted for this flower: it starts today at 0, minus its Min, as in Reunion)
+          if (!started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock - min; started = true; }
           const fal = inv + b.cor - b.req;
           day[k] = { inv, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
@@ -653,7 +657,7 @@
             });
           }
           // Reunion view: the flower's row shows Fal, then its Inv / Cor / Bot / Req rows
-          const s = depth === 0 && reunion ? reuSeries(ch.records) : null;
+          const s = depth === 0 && reunion ? reuSeries(ch.records, reuMinOf(ch.value)) : null;
           if (s) reuFill(rr, s, 'fal');
           rr++;
           if (s) {
@@ -699,7 +703,7 @@
     if (p.grandRows !== false && (rowFields.length || !valueList.length)) {
       put(rr, 0, T.grand, STYLE.grand);
       for (let c = 1; c < lab; c++) put(rr, c, '', STYLE.grand);
-      if (reunion) { const s = reuSeries(data); columns.forEach((col, i) => put(rr, lab + i, reuValue(s, col, 'fal'), STYLE.grand)); }
+      if (reunion) { const s = reuSeries(data, rowTree.list.reduce((t, ch) => t + reuMinOf(ch.value), 0)); columns.forEach((col, i) => put(rr, lab + i, reuValue(s, col, 'fal'), STYLE.grand)); }
       else if (!valuesInRows && valueList.length) columns.forEach((col, i) => put(rr, lab + i, cellValue(data, col), STYLE.grand));
       else columns.forEach((_, i) => put(rr, lab + i, '', STYLE.grand));
       rr++;

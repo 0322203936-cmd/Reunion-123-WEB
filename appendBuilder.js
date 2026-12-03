@@ -360,6 +360,21 @@ function formulaTemplates(prevSheet) {
   return out;
 }
 
+// Reunion's "Min" (column C, stock kept aside) by flower name (A, spaces squashed), e.g. { MATRICARIA: 10000 }:
+// the "Probando" pivot (pivot.js, REUNION_PIVOTS) takes it off today's inventory, like Reunion's Inv.Dispo
+function reunionMins(reunionBook) {
+  const sheet = reunionBook && reunionBook.sheets && reunionBook.sheets.Reunion;
+  const out = {};
+  if (!sheet) return out;
+  for (const [coord, cell] of Object.entries(sheet.cells)) {
+    const m = /^C(\d+)$/.exec(coord);
+    if (!m || Number(m[1]) < 3 || !isNum(cell.v) || !cell.v) continue;
+    const name = squash((sheet.cells[`A${m[1]}`] || {}).v);
+    if (name && !(name in out)) out[name] = cell.v;
+  }
+  return out;
+}
+
 function buildAppendSheet(reunionBook, cosechaBook, rvpBook) {
   const rows = buildAppendRows(reunionBook, cosechaBook, rvpBook);
   const prev = rvpBook && rvpBook.sheets && rvpBook.sheets.Append;
@@ -399,6 +414,7 @@ function buildAppendSheet(reunionBook, cosechaBook, rvpBook) {
       filters: [{ ref: `A1:${lastCol}${rows.length + 1}`, columns: {} }],
       cells,
       formulaTemplates: templates,
+      reunionMin: reunionMins(reunionBook),
       generated: 'Se arma sola desde PegarData (Reunion) y la última pestaña de Plan de cosecha'
     },
     count: rows.length
