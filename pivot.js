@@ -436,6 +436,24 @@
       const t = todaySerial();
       data = data.map(rec => (String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario') && typeof rec['Fecha Produccion'] === 'number' && Math.floor(rec['Fecha Produccion']) < t
         ? { ...rec, 'Fecha Produccion': t, [(p.cols || [])[0]]: (p.cols || [])[0] === 'Semana Prod' ? planWeek(t) : rec[(p.cols || [])[0]] } : rec));
+      // the plan's cut captured by week (no day) counts on the SATURDAY of its week, until it is captured by day
+      // (instead of a "(en blanco)" column after Friday)
+      const sat0 = t - (((t % 7) + 7) % 7); // serial % 7: 0 = Saturday
+      const satOfWeek = new Map();
+      const saturdayOf = w => {
+        if (!satOfWeek.has(w)) {
+          let found = null;
+          for (let k = 0; k < 60 && found === null; k++) if (planWeek(sat0 + 7 * k) === w) found = sat0 + 7 * k;
+          satOfWeek.set(w, found);
+        }
+        return satOfWeek.get(w);
+      };
+      data = data.map(rec => {
+        if (String(rec.STATUS ?? '').trim().toLowerCase() !== 'proyeccion' || typeof rec['Fecha Produccion'] === 'number') return rec;
+        const w = Number(rec['Semana Prod']);
+        const sat = Number.isFinite(w) ? saturdayOf(w) : null;
+        return sat === null ? rec : { ...rec, 'Fecha Produccion': sat };
+      });
     }
     const rowFields = (p.rows || []).filter(f => f !== VALUES && fields.includes(f));
     const colFields = (p.cols || []).filter(f => f !== VALUES && fields.includes(f));
