@@ -646,6 +646,7 @@
       if (style) put(row, lab + i, v, style);
       else if (grid[row] && grid[row][lab + i]) grid[row][lab + i].v = v;
       else put(row, lab + i, v, STYLE.subtotal);
+      if (key === 'fal' && typeof v === 'number' && v > 0) grid[row][lab + i].green = true; // Fal positivo: verde
     });
 
     // compact / outline: the parent row carries its subtotal, children follow
@@ -871,6 +872,7 @@
         // negatives: the whole cell in red (Excel's light red fill with dark red text)
         // (orange when the remanente of the previous week covers it, see CARRY_PIVOTS)
         if (typeof cell.v === 'number' && cell.v < 0) entry.s = { ...(entry.s || {}), ...(cell.orange ? ORANGE : { bg: '#ffc7ce', color: '#9c0006' }) };
+        else if (cell.green && typeof cell.v === 'number' && cell.v > 0) entry.s = { ...(entry.s || {}), bg: '#c6efce', color: '#006100' };
         if (Object.keys(entry).length) sheet.cells[coord] = entry;
       });
     });
