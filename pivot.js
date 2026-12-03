@@ -677,7 +677,7 @@
           }
           // Reunion view: the flower's row shows Fal, then its Inv / Cor / Bot / Req rows
           const s = depth === 0 && reunion ? reuSeries(ch.records, reuMinOf(ch.value)) : null;
-          if (s) reuFill(rr, s, 'fal');
+          // (the flower's own row keeps the table's value, "Suma de dif", as in Orders)
           rr++;
           if (s) {
             for (const [key, name] of REU_ROWS) {
@@ -723,8 +723,7 @@
     if (p.grandRows !== false && (rowFields.length || !valueList.length)) {
       put(rr, 0, T.grand, STYLE.grand);
       for (let c = 1; c < lab; c++) put(rr, c, '', STYLE.grand);
-      if (reunion) { const s = reuSeries(data, rowTree.list.reduce((t, ch) => t + reuMinOf(ch.value), 0)); columns.forEach((col, i) => put(rr, lab + i, reuValue(s, col, 'fal'), STYLE.grand)); }
-      else if (!valuesInRows && valueList.length) columns.forEach((col, i) => put(rr, lab + i, cellValue(data, col), STYLE.grand));
+      if (!valuesInRows && valueList.length) columns.forEach((col, i) => put(rr, lab + i, cellValue(data, col), STYLE.grand));
       else columns.forEach((_, i) => put(rr, lab + i, '', STYLE.grand));
       rr++;
     }
