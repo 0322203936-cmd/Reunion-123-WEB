@@ -585,11 +585,29 @@ async function ensureGalleriaSheet(rvp) {
 const PROBANDO_SHEET = 'Probando';
 async function ensureProbandoPivot(rvp) {
   const pivots = Array.isArray(rvp.pivots) ? rvp.pivots : [];
-  if (!rvp.sheets[PROBANDO_SHEET] || pivots.some(p => p.id === 'pv_probando')) return;
+  if (!rvp.sheets[PROBANDO_SHEET]) return;
+  // v2: products (Flor 123) under each flower. A page with an older copy can save it back without them: put again
+  const withProducts = p => {
+    const rows = (p.rows || []).filter(f => f !== 'Flor 123');
+    rows.splice(1, 0, 'Flor 123');
+    return { ...p, rows, collapseAll: { ...(p.collapseAll || {}), 'Flor 123': true }, v: 2 };
+  };
+  const current = pivots.find(p => p.id === 'pv_probando');
+  if (current) {
+    if (current.v === 2 && (current.rows || []).includes('Flor 123')) return;
+    await patchWorkbook('rvp', { meta: { pivots: pivots.map(p => (p === current ? withProducts(p) : p)) }, sheets: {} });
+    console.log(` ${PROBANDO_SHEET}: productos (Flor 123) bajo cada flor`);
+    const { workbookName, sheetOrder, tables } = rvp;
+    broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
+    return;
+  }
   const base = pivots.find(p => p.id === 'pv_weeks_orders');
   if (!base) return;
   const p = JSON.parse(JSON.stringify(base));
-  Object.assign(p, { id: 'pv_probando', name: PROBANDO_SHEET, sheet: PROBANDO_SHEET, cols: ['Semana Prod', 'Fecha Produccion'],
+  const rows = (p.rows || []).filter(f => f !== 'Flor 123');
+  rows.splice(1, 0, 'Flor 123'); // flower > product (as Reunion's rows) > customer > ...
+  Object.assign(p, { id: 'pv_probando', name: PROBANDO_SHEET, sheet: PROBANDO_SHEET, rows, cols: ['Semana Prod', 'Fecha Produccion'],
+    collapseAll: { ...(p.collapseAll || {}), 'Flor 123': true }, v: 2,
     dateFields: [...new Set([...(p.dateFields || []), 'Fecha Produccion'])], toggles: {} });
   delete p.area;
   await patchWorkbook('rvp', { meta: { pivots: [...pivots, p] }, sheets: {} });
