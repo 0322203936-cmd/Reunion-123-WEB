@@ -735,6 +735,18 @@
       put(1, 0, 'de la lista de campos de la tabla dinámica.', { italic: true, color: '#64748b' });
       return { grid, tableTop: 0, fields };
     }
+    // Reunion view: with a week opened, its "Total NN" column in light blue so it is not taken for a day
+    // (cells that already have a colour — Req row, red / green values — keep theirs)
+    if (reunion) {
+      columns.forEach((col, i) => {
+        if (!col.leaf.subtotal) return;
+        for (let r = tableTop + headerRows; r < rr; r++) {
+          const cell = grid[r] && grid[r][lab + i];
+          if (!cell) { put(r, lab + i, null, { bg: '#ddebf7' }); continue; }
+          if (!cell.s || !cell.s.bg) cell.s = { ...(cell.s || {}), bg: '#ddebf7' };
+        }
+      });
+    }
     return { grid, tableTop, fields };
   }
 
