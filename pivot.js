@@ -607,14 +607,15 @@
           let inv = carryBal, dayMin = null;
           // today: Inv = the inventory and Min is set aside (Reunion's Inv / Min / Inv.Dispo); no inventory
           // counted for this flower: it starts at 0
-          if (!started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock; dayMin = min; started = true; }
+          // (Inv shows Inv.Dispo = inventory - Min; the Min row shows what was set aside)
+          if (!started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock - min; dayMin = min; started = true; }
           // days before today: only what they had (Cor, Req); no Inv / Fal, the balance starts today
           if (!started && typeof dv === 'number') {
             // (not added to the week's totals: they add up from today, so Inv + Cor - Req = Fal)
             day[k] = { inv: null, cor: b.cor, bot: b.cor / 100, req: b.req, fal: null };
             continue;
           }
-          const fal = inv - (dayMin || 0) + b.cor - b.req;
+          const fal = inv + b.cor - b.req;
           day[k] = { inv, min: dayMin, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
           if (total.inv === null) total.inv = inv;
