@@ -679,7 +679,9 @@
           // Reunion view: the flower's row shows Fal, then its Inv / Cor / Bot / Req rows
           // the flower (first level) and, when the next level is Flor 123, each product (as Reunion's rows)
           const reuLevel = reunion && (depth === 0 || (depth === 1 && rowFields[1] === 'Flor 123'));
-          const s = reuLevel ? reuSeries(ch.records, reuMinOf(ch.value)) : null;
+          // (a product named just like its flower must not take the whole flower's Min)
+          const sameAsFlower = depth === 1 && String(ch.value ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === String(node.value ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+          const s = reuLevel ? reuSeries(ch.records, sameAsFlower ? 0 : reuMinOf(ch.value)) : null;
           // (the flower's own row keeps the table's value, "Suma de dif", as in Orders)
           rr++;
           if (s) {
