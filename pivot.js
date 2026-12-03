@@ -34,7 +34,7 @@
   // Reunion view ("Probando"): each flower gets 5 rows like the Reunion sheet: Fal (on the flower's row), Inv, Cor,
   // Bot, Req, by week and, with the week opened, by day (Fecha Produccion). Inv = what was left the day before
   // (today: the inventory, as in Reunion), Cor = corte + compra, Bot = Cor / 100, Req = orders, Fal = Inv + Cor - Req.
-  // The balance carries on day after day and week after week (no orange needed: it already counts the carry).
+  // The balance carries day after day inside the week in progress; later weeks start at 0.
   const REUNION_PIVOTS = new Set(['pv_probando']);
   const ORANGE = { bg: '#fcd5b4', color: '#974706' };
   // Desglose: clicking a number of a flower's row (first row field) opens a panel on the right with what makes
@@ -598,6 +598,8 @@
         // the plan's lines without a day count at the start of the week
         const days = dayField ? [...wk.list].sort((a, b) => (itemKey(a.value) === '\u0000blank' ? -1 : itemKey(b.value) === '\u0000blank' ? 1 : 0)) : [{ value: undefined }];
         const w = { inv: null, cor: 0, req: 0, bot: 0, fal: 0 };
+        // the balance carries only inside the week in progress: every later week starts at 0
+        if (started) carryBal = 0;
         for (const d of days) {
           const k = `${wkKey}|${dayField ? itemKey(d.value) : ''}`;
           const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
