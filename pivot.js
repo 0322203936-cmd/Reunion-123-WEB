@@ -481,11 +481,23 @@
     // "Total NN", is 6 columns Inv · Min · Cor · Bot · Req · Fal; a closed week and the grand total keep one (dif)
     const reuCols = REUNION_PIVOTS.has(p.id) && compact && colFields.length >= 2 && valueList.length === 1 && !valuesInRows;
     const REU_KEYS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
+    // the day the balance starts (today, or the first day after it): as in Reunion, Inv (whole inventory),
+    // Min and Inv.Dispo (Inv - Min)
+    const REU_KEYS_START = [['invraw', 'Inv'], ['min', 'Min'], ['inv', 'Inv.Dispo'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
+    let reuStartKey = null;
+    if (reuCols) {
+      const t = todaySerial();
+      let best = null;
+      for (const wk of colTree.list) for (const d of wk.list) {
+        if (typeof d.value === 'number' && Math.floor(d.value) >= t && (!best || d.value < best.v)) best = { v: d.value, k: `${itemKey(wk.value)}|${itemKey(d.value)}` };
+      }
+      reuStartKey = best && best.k;
+    }
 
     const headerRows = colFields.length + ((multiValuesCols || reuCols) && colFields.length ? 1 : 0) + 1;
     const columns = []; // [{ leaf, value }]
     for (const leaf of colLeaves) {
-      if (reuCols && (leaf.subtotal || (leaf.path && leaf.path.length === 2))) REU_KEYS.forEach(([measure, mname]) => columns.push({ leaf, value: valueList[0], measure, mname, group: true }));
+      if (reuCols && (leaf.subtotal || (leaf.path && leaf.path.length === 2))) (leaf.path.length === 2 && `${itemKey(leaf.path[0])}|${itemKey(leaf.path[1])}` === reuStartKey ? REU_KEYS_START : REU_KEYS).forEach(([measure, mname]) => columns.push({ leaf, value: valueList[0], measure, mname, group: true }));
       else if (valuesInRows || !valueList.length) columns.push({ leaf, value: valueList[0] || null });
       else valueList.forEach(v => columns.push({ leaf, value: v }));
     }
@@ -633,7 +645,7 @@
             continue;
           }
           const fal = inv + b.cor - b.req;
-          day[k] = { inv, min: dayMin, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
+          day[k] = { inv, invraw: dayMin !== null ? stock : null, min: dayMin, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
           if (total.inv === null) total.inv = inv;
           if (dayMin !== null) { w.min = dayMin; total.min = dayMin; }
