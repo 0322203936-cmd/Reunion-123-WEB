@@ -429,7 +429,14 @@
   // compact: all row fields in one indented column; outline/tabular: one column per row field
   function computeGrid(p, cut) {
     const { fields, records } = readSource(p);
-    const data = records.filter(r => passesFilters(p, r, cut));
+    let data = records.filter(r => passesFilters(p, r, cut));
+    // Reunion view: the inventory is today's stock, so its rows count on TODAY (week and day), not on the day it
+    // was counted (else Corte Diario still showed that past day's column, empty). Copies: the source stays as is.
+    if (REUNION_PIVOTS.has(p.id) && (p.cols || [])[1] === 'Fecha Produccion') {
+      const t = todaySerial();
+      data = data.map(rec => (String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario') && typeof rec['Fecha Produccion'] === 'number' && Math.floor(rec['Fecha Produccion']) < t
+        ? { ...rec, 'Fecha Produccion': t, [(p.cols || [])[0]]: (p.cols || [])[0] === 'Semana Prod' ? planWeek(t) : rec[(p.cols || [])[0]] } : rec));
+    }
     const rowFields = (p.rows || []).filter(f => f !== VALUES && fields.includes(f));
     const colFields = (p.cols || []).filter(f => f !== VALUES && fields.includes(f));
     const values = (p.values || []).filter(v => fields.includes(v.field));
