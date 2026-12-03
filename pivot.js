@@ -646,7 +646,7 @@
       if (style) put(row, lab + i, v, style);
       else if (grid[row] && grid[row][lab + i]) grid[row][lab + i].v = v;
       else put(row, lab + i, v, STYLE.subtotal);
-      if (key === 'fal' && typeof v === 'number' && v > 0) grid[row][lab + i].green = true; // Fal positivo: verde
+      if (style && key === 'fal' && typeof v === 'number' && v > 0) grid[row][lab + i].green = true; // Fal positivo: verde (solo el renglón Fal)
     });
 
     // compact / outline: the parent row carries its subtotal, children follow
