@@ -560,7 +560,7 @@
 
     // Reunion view (REUNION_PIVOTS): day by day balance of a set of records over the columns' weeks and days
     const reunion = REUNION_PIVOTS.has(p.id) && compact && colFields.length && valueList.length === 1 && !valuesInRows;
-    const REU_ROWS = [['inv', 'Inv'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req']];
+    const REU_ROWS = [['inv', 'Inv'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
     const reuStyle = { italic: true, color: '#475569' };
     const isReq = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
     const isInv = rec => String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario');
@@ -598,6 +598,12 @@
           let inv = carryBal;
           // (no inventory counted for this flower: it starts today at 0, minus its Min, as in Reunion)
           if (!started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock - min; started = true; }
+          // days before today: only what they had (Cor, Req); no Inv / Fal, the balance starts today
+          if (!started && typeof dv === 'number') {
+            // (not added to the week's totals: they add up from today, so Inv + Cor - Req = Fal)
+            day[k] = { inv: null, cor: b.cor, bot: b.cor / 100, req: b.req, fal: null };
+            continue;
+          }
           const fal = inv + b.cor - b.req;
           day[k] = { inv, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
@@ -606,8 +612,9 @@
           carryBal = fal;
         }
         w.bot = w.cor / 100;
+        if (w.inv === null) w.fal = null; // a week entirely before today
         week[wkKey] = w;
-        total.cor += w.cor; total.req += w.req; total.fal = w.fal;
+        total.cor += w.cor; total.req += w.req; if (w.fal !== null) total.fal = w.fal;
       }
       total.bot = total.cor / 100;
       return { day, week, total };
@@ -662,8 +669,9 @@
           rr++;
           if (s) {
             for (const [key, name] of REU_ROWS) {
-              put(rr, 0, name, indentStyle(reuStyle, depth + 1));
-              reuFill(rr, s, key, reuStyle);
+              const st = key === 'fal' ? { bold: true } : reuStyle;
+              put(rr, 0, name, indentStyle(st, depth + 1));
+              reuFill(rr, s, key, st);
               rr++;
             }
           }
