@@ -567,7 +567,7 @@
 
     // Reunion view (REUNION_PIVOTS): day by day balance of a set of records over the columns' weeks and days
     const reunion = REUNION_PIVOTS.has(p.id) && compact && colFields.length && valueList.length === 1 && !valuesInRows;
-    const REU_ROWS = [['inv', 'Inv'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
+    const REU_ROWS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
     const reuStyle = { italic: true, color: '#475569' };
     const isReq = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
     const isInv = rec => String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario');
@@ -602,19 +602,21 @@
           const k = `${wkKey}|${dayField ? itemKey(d.value) : ''}`;
           const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
           const dv = dayField ? d.value : null;
-          let inv = carryBal;
-          // (no inventory counted for this flower: it starts today at 0, minus its Min, as in Reunion)
-          if (!started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock - min; started = true; }
+          let inv = carryBal, dayMin = null;
+          // today: Inv = the inventory and Min is set aside (Reunion's Inv / Min / Inv.Dispo); no inventory
+          // counted for this flower: it starts at 0
+          if (!started && typeof dv === 'number' && Math.floor(dv) >= today) { inv = stock; dayMin = min; started = true; }
           // days before today: only what they had (Cor, Req); no Inv / Fal, the balance starts today
           if (!started && typeof dv === 'number') {
             // (not added to the week's totals: they add up from today, so Inv + Cor - Req = Fal)
             day[k] = { inv: null, cor: b.cor, bot: b.cor / 100, req: b.req, fal: null };
             continue;
           }
-          const fal = inv + b.cor - b.req;
-          day[k] = { inv, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
+          const fal = inv - (dayMin || 0) + b.cor - b.req;
+          day[k] = { inv, min: dayMin, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
           if (total.inv === null) total.inv = inv;
+          if (dayMin !== null) { w.min = dayMin; total.min = dayMin; }
           w.cor += b.cor; w.req += b.req; w.fal = fal;
           carryBal = fal;
         }
@@ -634,7 +636,7 @@
       if (!o) return null;
       const v = o[key];
       if (v === null || v === undefined) return null;
-      if ((key === 'cor' || key === 'req' || key === 'bot') && !v) return null; // nothing that day: blank, like an empty cell
+      if ((key === 'cor' || key === 'req' || key === 'bot' || key === 'min') && !v) return null; // nothing that day: blank, like an empty cell
       return key === 'bot' ? Math.round(v * 10) / 10 : Math.round(v);
     };
     const reuFill = (row, s, key, style) => columns.forEach((col, i) => {
