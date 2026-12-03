@@ -1556,7 +1556,8 @@
       if (border.top) parts.push('border-top:1px solid #1e293b');
       if (border.right) parts.push('border-right:1px solid #1e293b');
       if (border.bottom) parts.push('border-bottom:1px solid #1e293b');
-      if (border.left) parts.push('border-left:1px solid #1e293b');
+      // 'thick': the strong separator between day blocks of the Reunion view (pivot.js)
+      if (border.left) parts.push(border.left === 'thick' ? 'border-left:3px solid #1f4e78' : 'border-left:1px solid #1e293b');
     }
     return parts.length ? ` style="${parts.join(';')}"` : '';
   }

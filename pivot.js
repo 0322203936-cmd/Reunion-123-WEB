@@ -760,13 +760,30 @@
     }
     // Reunion view: with a week opened, its "Total NN" column in light blue so it is not taken for a day
     // (cells that already have a colour — Req row, red / green values — keep theirs)
-    if (reunion) {
+    // Reunion view in columns: each opened day is a block — thick line on its left (every row), its header in
+    // alternating green / yellow, its body in alternating white / light grey; the week's Total block in blue.
+    // Cells that already have a colour (Req, red / green values) keep it.
+    if (reunion && reuCols) {
+      const HEAD = ['#e2efda', '#fff2cc'], BODY = [null, '#f5f5f5'];
+      let g = -1, prevLeaf = null;
       columns.forEach((col, i) => {
-        if (!col.leaf.subtotal) return;
-        for (let r = tableTop + headerRows; r < rr; r++) {
-          const cell = grid[r] && grid[r][lab + i];
-          if (!cell) { put(r, lab + i, null, { bg: '#ddebf7' }); continue; }
-          if (!cell.s || !cell.s.bg) cell.s = { ...(cell.s || {}), bg: '#ddebf7' };
+        if (!col.group) { prevLeaf = null; return; }
+        const first = col.leaf !== prevLeaf;
+        prevLeaf = col.leaf;
+        const isTotal = !!col.leaf.subtotal;
+        if (first && !isTotal) g++;
+        const head = isTotal ? '#bdd7ee' : HEAD[g % 2];
+        const body = isTotal ? '#ddebf7' : BODY[g % 2];
+        for (let r = tableTop + 1; r < rr; r++) {
+          if (!grid[r] || !grid[r][lab + i]) put(r, lab + i, null, {});
+          const cell = grid[r][lab + i];
+          const s = { ...(cell.s || {}) };
+          if (r < tableTop + headerRows) {
+            s.bg = head; s.bold = true;
+            if (r === tableTop + headerRows - 1) s.align = 'center'; // Inv · Min · Cor · Bot · Req · Fal
+          } else if (body && !s.bg) s.bg = body;
+          if (first) s.border = { ...(s.border || {}), left: 'thick' };
+          cell.s = s;
         }
       });
     }
