@@ -31,8 +31,8 @@
   // a negative week whose shortage is fully covered by the surplus of the week right before (positive total of
   // that week) is painted orange instead of red. Only the colour changes; one week of carry (no shelf-life data yet).
   const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp']);
-  // Reunion view ("Probando"): each flower gets 5 rows like the Reunion sheet: Fal (on the flower's row), Inv, Cor,
-  // Bot, Req, by week and, with the week opened, by day (Fecha Produccion). Inv = what was left the day before
+  // Reunion view ("Probando"), laid out like the Reunion sheet: one row per flower (and per product, Flor 123); with a
+  // week opened, each day (Fecha Produccion) and the week's total are 6 columns Inv · Min · Cor · Bot · Req · Fal. Inv = what was left the day before
   // (today: the inventory, as in Reunion), Cor = corte + compra, Bot = Cor / 100, Req = orders, Fal = Inv + Cor - Req.
   // The balance carries day after day inside the week in progress; later weeks start at 0.
   const REUNION_PIVOTS = new Set(['pv_probando']);
@@ -477,11 +477,16 @@
     const valueList = values.length ? values : [];
     const multiValuesCols = !valuesInRows && valueList.length > 1;
     const showGrandCol = colFields.length > 0 && p.grandCols !== false;
+    // Reunion view in columns (REUNION_PIVOTS, like the Reunion sheet): each day of an opened week, and its
+    // "Total NN", is 6 columns Inv · Min · Cor · Bot · Req · Fal; a closed week and the grand total keep one (dif)
+    const reuCols = REUNION_PIVOTS.has(p.id) && compact && colFields.length >= 2 && valueList.length === 1 && !valuesInRows;
+    const REU_KEYS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
 
-    const headerRows = colFields.length + (multiValuesCols && colFields.length ? 1 : 0) + 1;
+    const headerRows = colFields.length + ((multiValuesCols || reuCols) && colFields.length ? 1 : 0) + 1;
     const columns = []; // [{ leaf, value }]
     for (const leaf of colLeaves) {
-      if (valuesInRows || !valueList.length) columns.push({ leaf, value: valueList[0] || null });
+      if (reuCols && (leaf.subtotal || (leaf.path && leaf.path.length === 2))) REU_KEYS.forEach(([measure, mname]) => columns.push({ leaf, value: valueList[0], measure, mname, group: true }));
+      else if (valuesInRows || !valueList.length) columns.push({ leaf, value: valueList[0] || null });
       else valueList.forEach(v => columns.push({ leaf, value: v }));
     }
     if (showGrandCol) {
@@ -500,17 +505,20 @@
       for (let c = lab + 1; c < lab + columns.length; c++) put(tableTop, c, '', STYLE.header);
       colFields.forEach((f, level) => {
         const rr = tableTop + 1 + level;
-        if (level === colFields.length - 1 && !multiValuesCols) rowHeader(rr);
+        if (level === colFields.length - 1 && !multiValuesCols && !reuCols) rowHeader(rr);
         else for (let c = 0; c < lab; c++) put(rr, c, '', STYLE.header);
         let prev = null;
         columns.forEach((col, i) => {
           if (col.grand) { put(rr, lab + i, level === 0 ? (multiValuesCols ? `${T.total} ${col.value.name}` : T.grand) : '', STYLE.header); return; }
           const path = col.leaf.path;
           if (level >= path.length) { put(rr, lab + i, '', STYLE.header); prev = null; return; }
-          if (col.leaf.subtotal && level === path.length - 1) { put(rr, lab + i, `${T.total} ${labelOf(p, colFields[level], path[level])}`, STYLE.header); prev = null; return; }
+          if (col.leaf.subtotal && level === path.length - 1) {
+            const same = i > 0 && columns[i - 1].leaf === col.leaf; // its 6 columns: the label once
+            put(rr, lab + i, same ? '' : `${T.total} ${labelOf(p, colFields[level], path[level])}`, STYLE.header); prev = null; return;
+          }
           const key = path.slice(0, level + 1).map(itemKey).join('|');
           const isParentLevel = level < colFields.length - 1;
-          const show = key !== prev || (!multiValuesCols && !isParentLevel);
+          const show = key !== prev || (!multiValuesCols && !reuCols && !isParentLevel);
           const toggle = show && isParentLevel && !col.leaf.subtotal
             ? { axis: 'col', field: colFields[level], value: path[level], open: !col.leaf.collapsed }
             : null;
@@ -518,10 +526,11 @@
           prev = key;
         });
       });
-      if (multiValuesCols) {
+      if (multiValuesCols || reuCols) {
         const rr = tableTop + headerRows - 1;
         rowHeader(rr);
-        columns.forEach((col, i) => put(rr, lab + i, col.grand ? '' : col.value.name, STYLE.header));
+        if (reuCols) columns.forEach((col, i) => put(rr, lab + i, col.group ? col.mname : '', STYLE.header));
+        else columns.forEach((col, i) => put(rr, lab + i, col.grand ? '' : col.value.name, STYLE.header));
       }
     } else {
       if (rowFields.length || !valueList.length) rowHeader(tableTop);
@@ -536,9 +545,18 @@
       const subset = col.grand || !colFields.length ? records : records.filter(rec => col.leaf.path.every((x, i) => itemKey(rec[colFields[i]]) === itemKey(x)));
       return aggregate(v.agg, subset.map(rec => rec[v.field] ?? null));
     };
+    // style of a day's 6 columns (Reunion view): Req light orange, Fal bold, the rest grey italics
+    const reuColStyle = (col, base) => (col.measure === 'req' ? { ...base, italic: true, bg: '#fce4d6', color: '#974706' }
+      : col.measure === 'fal' ? { ...base, bold: true } : { ...base, italic: true, color: '#475569' });
     const emitValues = (records, style) => {
       if (!valueList.length) return;
-      columns.forEach((col, i) => put(rr, lab + i, cellValue(records, col), style));
+      columns.forEach((col, i) => {
+        if (!col.group) { put(rr, lab + i, cellValue(records, col), style); return; }
+        // rows without their own balance (customers, orders): only what they ask for, in Req
+        const subset = records.filter(rec => col.leaf.path.every((x, j) => itemKey(rec[colFields[j]]) === itemKey(x)));
+        const req = subset.reduce((t, rec) => t + (Number(rec['Total de tallos 2']) || 0), 0);
+        put(rr, lab + i, col.measure === 'req' && req ? Math.round(req) : null, reuColStyle(col, style));
+      });
     };
     const rowTree = buildTree(p, data, rowFields);
 
@@ -567,7 +585,6 @@
 
     // Reunion view (REUNION_PIVOTS): day by day balance of a set of records over the columns' weeks and days
     const reunion = REUNION_PIVOTS.has(p.id) && compact && colFields.length && valueList.length === 1 && !valuesInRows;
-    const REU_ROWS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
     const reuStyle = { italic: true, color: '#475569' };
     const isReq = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
     const isInv = rec => String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario');
@@ -642,6 +659,13 @@
       if ((key === 'cor' || key === 'req' || key === 'bot' || key === 'min') && !v) return null; // nothing that day: blank, like an empty cell
       return key === 'bot' ? Math.round(v * 10) / 10 : Math.round(v);
     };
+    // the 6 columns of each opened day / week total with this balance (Fal positive: green)
+    const reuFillCols = (row, s, base) => columns.forEach((col, i) => {
+      if (!col.group) return;
+      const v = reuValue(s, col, col.measure);
+      put(row, lab + i, v, reuColStyle(col, base));
+      if (col.measure === 'fal' && typeof v === 'number' && v > 0) grid[row][lab + i].green = true;
+    });
     const reuFill = (row, s, key, style) => columns.forEach((col, i) => {
       const v = reuValue(s, col, key);
       if (style) put(row, lab + i, v, style);
@@ -682,17 +706,9 @@
           // (a product named just like its flower must not take the whole flower's Min)
           const sameAsFlower = depth === 1 && String(ch.value ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === String(node.value ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
           const s = reuLevel ? reuSeries(ch.records, sameAsFlower ? 0 : reuMinOf(ch.value)) : null;
-          // (the flower's own row keeps the table's value, "Suma de dif", as in Orders)
+          // (a closed week keeps the table's value, "Suma de dif", as in Orders; an opened day gets its 6 columns)
+          if (s && reuCols) reuFillCols(rr, s, style);
           rr++;
-          if (s) {
-            for (const [key, name] of REU_ROWS) {
-              // Req: the whole row in light orange, to tell it apart
-              const st = key === 'fal' ? { bold: true } : key === 'req' ? { ...reuStyle, bg: '#fce4d6', color: '#974706' } : reuStyle;
-              put(rr, 0, name, indentStyle(st, depth + 1));
-              reuFill(rr, s, key, st);
-              rr++;
-            }
-          }
         }
         if (open) walkTree(ch, depth + 1);
       }
@@ -729,7 +745,10 @@
     if (p.grandRows !== false && (rowFields.length || !valueList.length)) {
       put(rr, 0, T.grand, STYLE.grand);
       for (let c = 1; c < lab; c++) put(rr, c, '', STYLE.grand);
-      if (!valuesInRows && valueList.length) columns.forEach((col, i) => put(rr, lab + i, cellValue(data, col), STYLE.grand));
+      if (!valuesInRows && valueList.length) {
+        columns.forEach((col, i) => put(rr, lab + i, col.group ? null : cellValue(data, col), STYLE.grand));
+        if (reuCols) reuFillCols(rr, reuSeries(data, rowTree.list.reduce((t, ch) => t + reuMinOf(ch.value), 0)), STYLE.grand);
+      }
       else columns.forEach((_, i) => put(rr, lab + i, '', STYLE.grand));
       rr++;
     }
