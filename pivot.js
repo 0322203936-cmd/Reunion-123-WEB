@@ -30,12 +30,12 @@
   // Remanente (Requerimiento Vs Proyeccion, "Weeks x FechaProduccion Orders" and "Weeks x FechaProduccion"): on the first row field (Flor General)
   // a negative week whose shortage is fully covered by the surplus of the week right before (positive total of
   // that week) is painted orange instead of red. Only the colour changes; one week of carry (no shelf-life data yet).
-  const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp']);
+  const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp', 'pv_probando']);
   const ORANGE = { bg: '#fcd5b4', color: '#974706' };
   // Desglose: clicking a number of a flower's row (first row field) opens a panel on the right with what makes
   // that week: Corte / Compra / Inventario by Flor 123 + Grado (when it has one), the requirement (FIRME / ESTIMADO, by
   // customer) and dif. Uses this computer's filters and Corte Diario / Semanal, like the table.
-  const PANEL_PIVOTS = new Set(['pv_weeks_orders']);
+  const PANEL_PIVOTS = new Set(['pv_weeks_orders', 'pv_probando']); // pv_probando: "Probando", copy of Orders to try new things
   const panelState = {}; // pivot id -> { cells: { coord: { flor, week } }, view, cut } of what is drawn now
 
   function escapeHtml(s) {
