@@ -682,7 +682,8 @@
           rr++;
           if (s) {
             for (const [key, name] of REU_ROWS) {
-              const st = key === 'fal' ? { bold: true } : reuStyle;
+              // Req: the whole row in light orange, to tell it apart
+              const st = key === 'fal' ? { bold: true } : key === 'req' ? { ...reuStyle, bg: '#fce4d6', color: '#974706' } : reuStyle;
               put(rr, 0, name, indentStyle(st, depth + 1));
               reuFill(rr, s, key, st);
               rr++;
