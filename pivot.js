@@ -783,6 +783,9 @@
             if (r === tableTop + headerRows - 1) s.align = 'center'; // Inv · Min · Cor · Bot · Req · Fal
           } else if (body && !s.bg) s.bg = body;
           if (first) s.border = { ...(s.border || {}), left: 'thick' };
+          // the last column of the opened week closes the blocks (before the next, closed, week)
+          const next = columns[i + 1];
+          if (!next || !next.group) s.border = { ...(s.border || {}), right: 'thick' };
           cell.s = s;
         }
       });
