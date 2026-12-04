@@ -239,7 +239,8 @@ function tabProyeccionRows(found, flagOf, onlySat) {
       row[COL['No.']] = label;
       row[COL.FLOR] = flor;
       row[COL['Flor Color']] = head.color ? v(head.color, r) ?? null : null;
-      row[COL.Descripcion] = label;
+      // the line's COLOR of Plan de cosecha (e.g. ASTER FUJIMI → PURPLE), so an opened CORTE says what it is
+      row[COL.Descripcion] = (head.color && text(v(head.color, r)).trim().toUpperCase()) || label;
       row[COL['Status orden (Formula)']] = 'FIRME';
       row[COL['Flor General (Formula)']] = flagOf(flor);
       row[COL['Total de tallos 2']] = 0;
