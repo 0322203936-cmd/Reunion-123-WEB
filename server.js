@@ -652,7 +652,14 @@ async function ensureProbandoPivot(rvp) {
 // what is typed in it stays. Nothing else reads it yet.
 const PRODUCTOS_SHEET = 'Productos';
 async function ensureProductosSheet(rvp, reunion, cosecha) {
-  if (rvp.sheets[PRODUCTOS_SHEET]) return;
+  const had = rvp.sheets[PRODUCTOS_SHEET];
+  // hidden as 'hidden' (like Flag), so right click → Mostrar lists it (first version had true)
+  if (had && had.hidden === true) {
+    const delta = { props: { hidden: 'hidden' } };
+    await patchWorkbook('rvp', { deltas: { [PRODUCTOS_SHEET]: delta } });
+    broadcastBook('rvp', 'live', { deltas: { [PRODUCTOS_SHEET]: delta }, sheets: [], deleted: [] });
+  }
+  if (had) return;
   const seed = AppendBuilder.productosSeed(reunion, cosecha, rvp);
   const head = { bold: true, bg: '#1f4e78', color: '#ffffff', align: 'center' };
   const cells = {};
@@ -664,7 +671,7 @@ async function ensureProductosSheet(rvp, reunion, cosecha) {
     cells[`C${r}`] = { v: p.min };
     cells[`E${r}`] = { v: p.origen };
   });
-  const sheet = { maxRow: Math.max(200, seed.length + 50), maxCol: 10, colWidths: { A: 34, B: 20, C: 10, D: 24, E: 16 }, merges: [], cells, hidden: true };
+  const sheet = { maxRow: Math.max(200, seed.length + 50), maxCol: 10, colWidths: { A: 34, B: 20, C: 10, D: 24, E: 16 }, merges: [], cells, hidden: 'hidden' };
   const order = (rvp.sheetOrder || []).filter(n => n !== PRODUCTOS_SHEET);
   await patchWorkbook('rvp', { meta: { sheetOrder: [...order, PRODUCTOS_SHEET] }, sheets: { [PRODUCTOS_SHEET]: sheet } });
   console.log(` ${PRODUCTOS_SHEET}: hoja oculta creada con ${seed.length} productos`);
