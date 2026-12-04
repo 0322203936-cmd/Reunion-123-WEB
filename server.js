@@ -1004,6 +1004,9 @@ async function loadWorkbook(key) {
       const meta = book ? book.meta : splitWorkbook(initialWorkbook(key)).meta;
       const sheets = book ? book.sheets : {};
       caches[key] = { ...meta, sheets };
+      // a page that asked while the server was starting got the local file (an old copy): its sheets'
+      // JSON / gzip kept in memory must not be served any more now that the database's copy is loaded
+      bookChanged(key);
       keepEveryTab(caches[key]);
       rememberStored(key, meta, sheets, book ? book.deltaCounts : {});
       return caches[key];
