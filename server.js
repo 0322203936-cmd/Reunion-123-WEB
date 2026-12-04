@@ -615,11 +615,19 @@ async function ensureProbandoPivot(rvp) {
     rows.splice(1, 0, 'Flor 123');
     return { ...p, rows, collapseAll: { ...(p.collapseAll || {}), 'Flor 123': true }, v: 2 };
   };
+  // v3: the flower comes from the "Productos" sheet (Append column Flor Productos) instead of Flor General (Flag);
+  // every reference to the field (rows, sort, open/closed flowers, filters) is renamed
+  const withProductos = p => {
+    const q = JSON.parse(JSON.stringify(p).split('"Flor General (Formula)"').join('"Flor Productos"'));
+    delete q.area;
+    return { ...q, v: 3 };
+  };
   const current = pivots.find(p => p.id === 'pv_probando');
   if (current) {
-    if (current.v === 2 && (current.rows || []).includes('Flor 123')) return;
-    await patchWorkbook('rvp', { meta: { pivots: pivots.map(p => (p === current ? withProducts(p) : p)) }, sheets: {} });
-    console.log(` ${PROBANDO_SHEET}: productos (Flor 123) bajo cada flor`);
+    if (current.v === 3 && (current.rows || []).includes('Flor 123') && (current.rows || [])[0] === 'Flor Productos') return;
+    const fixed = withProductos((current.rows || []).includes('Flor 123') ? current : withProducts(current));
+    await patchWorkbook('rvp', { meta: { pivots: pivots.map(p => (p === current ? fixed : p)) }, sheets: {} });
+    console.log(` ${PROBANDO_SHEET}: productos (Flor 123) y flor de la pestaña Productos`);
     const { workbookName, sheetOrder, tables } = rvp;
     broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
     return;
@@ -633,7 +641,7 @@ async function ensureProbandoPivot(rvp) {
     collapseAll: { ...(p.collapseAll || {}), 'Flor 123': true }, v: 2,
     dateFields: [...new Set([...(p.dateFields || []), 'Fecha Produccion'])], toggles: {} });
   delete p.area;
-  await patchWorkbook('rvp', { meta: { pivots: [...pivots, p] }, sheets: {} });
+  await patchWorkbook('rvp', { meta: { pivots: [...pivots, withProductos(p)] }, sheets: {} });
   console.log(` ${PROBANDO_SHEET}: tabla dinámica puesta de nuevo`);
   const { workbookName, sheetOrder, tables } = rvp;
   broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });

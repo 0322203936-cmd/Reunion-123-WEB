@@ -18,7 +18,9 @@ const CosechaCor = require('./cosechaCor');
 const HEADERS = ['STATUS', 'Distribuidor', 'Cust Name', 'No.', 'CATEGORIA', 'FLOR', 'Flor Color', 'Descripcion', 'Load Date',
   '#cajas', 'Prod', 'Term', '#Ramos', 'Ramos/Cajas', 'Total Tallos 1', 'Fecha Produccion', 'Caja', 'prioridad', 'Semana Prod',
   'Status orden (Formula)', 'Flor General (Formula)', 'Semana Load', 'Status orden', 'Flor General', 'Total de tallos 2',
-  'Finca', 'Flor y Color', 'Flor 123', 'Grado'];
+  'Finca', 'Flor y Color', 'Flor 123', 'Grado', 'Flor Productos'];
+// Flor Productos (after Grado, so no column moves): the flower of the row's product (Flor 123) in the rvp "Productos"
+// sheet; without it, the same as Flor General (Formula). Only Probando groups by it, the other pivots keep Flor General
 // Grado (last, so no column moves): Inventario / Inventario Viernes = column G (grado of POSCO's report);
 // Proyeccion = Grado of Plan de cosecha; Requerimiento: empty (the orders bring no grade)
 const COL = Object.fromEntries(HEADERS.map((h, i) => [h, i]));
@@ -89,10 +91,15 @@ const florYColor = flor123 => text(flor123).replace(/\s*X\s*\d+\s*$/i, '').repla
 
 // Product names (Flor 123) known by Plan de cosecha and Reunion: normalized name -> name to show
 const normName = v => text(v).replace(/\s+/g, ' ').trim().toUpperCase();
-function productNames(reunionBook, cosechaBook) {
+// With the rvp "Productos" sheet (prod, productosOf), its list takes the place of the Reunion tab's, and each
+// "También se escribe" spelling finds its product too
+function productNames(reunionBook, cosechaBook, prod = null) {
   const names = new Map();
   const reu = reunionBook.sheets.Reunion;
-  if (reu) {
+  if (prod) {
+    for (const [key, name] of prod.names) names.set(key, name);
+    for (const [key, name] of prod.alias) if (!names.has(key)) names.set(key, name);
+  } else if (reu) {
     const last = lastRowOf(reu.cells, 'A');
     for (let r = 3; r <= last; r++) {
       const n = text((reu.cells[`A${r}`] || {}).v).trim();
@@ -110,6 +117,29 @@ function productNames(reunionBook, cosechaBook) {
     }
   }
   return names;
+}
+
+// rvp "Productos" sheet (server.js ensureProductosSheet): A Producto, B Flor, C Min, D También se escribe
+// (several spellings separated by commas). null while the sheet does not exist (then the Reunion tab and Flag)
+function productosOf(rvpBook) {
+  const sheet = rvpBook && rvpBook.sheets && rvpBook.sheets.Productos;
+  if (!sheet) return null;
+  const c = sheet.cells;
+  const out = { names: new Map(), flor: new Map(), min: {}, alias: new Map() };
+  const last = lastRowOf(c, 'A');
+  for (let r = 2; r <= last; r++) {
+    const name = text((c[`A${r}`] || {}).v).replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const key = normName(name);
+    if (out.names.has(key)) continue;
+    out.names.set(key, name);
+    const flor = squash((c[`B${r}`] || {}).v);
+    if (flor) out.flor.set(key, flor);
+    const min = num((c[`C${r}`] || {}).v);
+    if (min) out.min[squash(name)] = min;
+    for (const a of text((c[`D${r}`] || {}).v).split(',')) if (normName(a)) out.alias.set(normName(a), name);
+  }
+  return out;
 }
 
 function requerimientoRows(reunionBook, flagOf, products) {
@@ -318,13 +348,19 @@ function inventarioRows(reunionBook, flagOf, products, sheetName = 'Inventario',
 
 function buildAppendRows(reunionBook, cosechaBook, rvpBook) {
   const flagOf = flagLookup(reunionBook, rvpBook);
-  const products = productNames(reunionBook, cosechaBook);
-  return [
+  const prod = productosOf(rvpBook);
+  const products = productNames(reunionBook, cosechaBook, prod);
+  const rows = [
     ...proyeccionRows(cosechaBook, flagOf),
     ...inventarioRows(reunionBook, flagOf, products),
     ...inventarioRows(reunionBook, flagOf, products, 'Inventario Viernes', 'INVENTARIO VIERNES'),
     ...requerimientoRows(reunionBook, flagOf, products)
   ];
+  for (const row of rows) {
+    // trimmed (Flag has e.g. "EUCALYPTUS "), so a product of the sheet and one left to Flag land on one flower
+    row[COL['Flor Productos']] = (prod && prod.flor.get(normName(row[COL['Flor 123']]))) || squash(row[COL['Flor General (Formula)']]) || null;
+  }
+  return rows;
 }
 
 // "Productos" sheet of rvp, first fill: the same product list Probando uses today (Reunion tab col A, then
@@ -448,7 +484,7 @@ function buildAppendSheet(reunionBook, cosechaBook, rvpBook) {
       filters: [{ ref: `A1:${lastCol}${rows.length + 1}`, columns: {} }],
       cells,
       formulaTemplates: templates,
-      reunionMin: reunionMins(reunionBook),
+      reunionMin: (productosOf(rvpBook) || {}).min || reunionMins(reunionBook), // Min: Productos sheet, else Reunion col C
       generated: 'Se arma sola desde PegarData (Reunion) y la última pestaña de Plan de cosecha'
     },
     count: rows.length
