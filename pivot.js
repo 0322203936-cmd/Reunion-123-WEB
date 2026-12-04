@@ -32,7 +32,7 @@
   // that week) is painted orange instead of red. Only the colour changes; one week of carry (no shelf-life data yet).
   const CARRY_PIVOTS = new Set(['pv_weeks_orders', 'pv_weeks_fp']);
   // Reunion view ("Probando"), laid out like the Reunion sheet: one row per flower (and per product, Flor 123); with a
-  // week opened, each day (Fecha Produccion) and the week's total are 6 columns Inv · Min · Cor · Bot · Req · Fal. Inv = what was left the day before
+  // week opened, each day (Fecha Produccion) and the week's total are 7 columns Inv · Min · Cor · Comp · Bot · Req · Fal. Inv = what was left the day before
   // (today: the inventory, as in Reunion), Cor = corte + compra, Bot = Cor / 100, Req = orders, Fal = Inv + Cor - Req.
   // The balance carries day after day from today on, across the weeks too (as Reunion).
   const REUNION_PIVOTS = new Set(['pv_probando']);
@@ -497,12 +497,13 @@
     const multiValuesCols = !valuesInRows && valueList.length > 1;
     const showGrandCol = colFields.length > 0 && p.grandCols !== false;
     // Reunion view in columns (REUNION_PIVOTS, like the Reunion sheet): each day of an opened week, and its
-    // "Total NN", is 6 columns Inv · Min · Cor · Bot · Req · Fal; a closed week and the grand total keep one (dif)
+    // "Total NN", is 7 columns Inv · Min · Cor · Comp · Bot · Req · Fal; a closed week and the grand total keep one (dif)
     const reuCols = REUNION_PIVOTS.has(p.id) && compact && colFields.length >= 2 && valueList.length === 1 && !valuesInRows;
-    const REU_KEYS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
+    // Comp = the bought flower (Distribuidor COMPRA), apart from Cor (CORTE); Bot and Fal count both, as before
+    const REU_KEYS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['comp', 'Comp'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
     // the day the balance starts (today, or the first day after it): as in Reunion, Inv (whole inventory),
     // Min and Inv.Dispo (Inv - Min)
-    const REU_KEYS_START = [['invraw', 'Inv'], ['min', 'Min'], ['inv', 'Inv.Dispo'], ['cor', 'Cor'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
+    const REU_KEYS_START = [['invraw', 'Inv'], ['min', 'Min'], ['inv', 'Inv.Dispo'], ['cor', 'Cor'], ['comp', 'Comp'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
     let reuStartKey = null;
     if (reuCols) {
       const t = todaySerial();
@@ -627,13 +628,14 @@
       const buckets = new Map(); // week|day -> { inv, cor, req }
       for (const rec of records) {
         const k = `${itemKey(rec[colFields[0]])}|${dayField ? itemKey(rec[dayField]) : ''}`;
-        const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
+        const b = buckets.get(k) || { inv: 0, cor: 0, comp: 0, req: 0, counted: false };
         if (isReq(rec)) b.req += Number(rec['Total de tallos 2']) || 0;
         else if (isInv(rec)) { b.inv += Number(rec['Total Tallos 1']) || 0; b.counted = true; }
+        else if (String(rec.Distribuidor ?? '').trim().toUpperCase() === 'COMPRA') b.comp += Number(rec['Total Tallos 1']) || 0;
         else b.cor += Number(rec['Total Tallos 1']) || 0;
         buckets.set(k, b);
       }
-      const day = {}, week = {}, total = { inv: null, cor: 0, req: 0, bot: 0, fal: 0 };
+      const day = {}, week = {}, total = { inv: null, cor: 0, comp: 0, req: 0, bot: 0, fal: 0 };
       let carryBal = 0;
       // as in Reunion: the inventory is the stock at the start of TODAY (the first day from today on);
       // the days before today only show what they had
@@ -645,11 +647,11 @@
         const wkKey = itemKey(wk.value);
         // the plan's lines without a day count at the start of the week
         const days = dayField ? [...wk.list].sort((a, b) => (itemKey(a.value) === '\u0000blank' ? -1 : itemKey(b.value) === '\u0000blank' ? 1 : 0)) : [{ value: undefined }];
-        const w = { inv: null, cor: 0, req: 0, bot: 0, fal: 0 };
+        const w = { inv: null, cor: 0, comp: 0, req: 0, bot: 0, fal: 0 };
         // the balance carries on from day to day across the weeks too, as in Reunion
         for (const d of days) {
           const k = `${wkKey}|${dayField ? itemKey(d.value) : ''}`;
-          const b = buckets.get(k) || { inv: 0, cor: 0, req: 0, counted: false };
+          const b = buckets.get(k) || { inv: 0, cor: 0, comp: 0, req: 0, counted: false };
           const dv = dayField ? d.value : null;
           let inv = carryBal, dayMin = null;
           // today: Inv = the inventory and Min is set aside (Reunion's Inv / Min / Inv.Dispo); no inventory
@@ -659,23 +661,23 @@
           // days before today: only what they had (Cor, Req); no Inv / Fal, the balance starts today
           if (!started && typeof dv === 'number') {
             // (not added to the week's totals: they add up from today, so Inv + Cor - Req = Fal)
-            day[k] = { inv: null, cor: b.cor, bot: b.cor / 100, req: b.req, fal: null };
+            day[k] = { inv: null, cor: b.cor, comp: b.comp, bot: (b.cor + b.comp) / 100, req: b.req, fal: null };
             continue;
           }
-          const fal = inv + b.cor - b.req;
-          day[k] = { inv, invraw: dayMin !== null ? stock : null, min: dayMin, cor: b.cor, bot: b.cor / 100, req: b.req, fal };
+          const fal = inv + b.cor + b.comp - b.req;
+          day[k] = { inv, invraw: dayMin !== null ? stock : null, min: dayMin, cor: b.cor, comp: b.comp, bot: (b.cor + b.comp) / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
           if (total.inv === null) total.inv = inv;
           if (dayMin !== null) { w.min = dayMin; total.min = dayMin; }
-          w.cor += b.cor; w.req += b.req; w.fal = fal;
+          w.cor += b.cor; w.comp += b.comp; w.req += b.req; w.fal = fal;
           carryBal = fal;
         }
-        w.bot = w.cor / 100;
+        w.bot = (w.cor + w.comp) / 100;
         if (w.inv === null) w.fal = null; // a week entirely before today
         week[wkKey] = w;
-        total.cor += w.cor; total.req += w.req; if (w.fal !== null) total.fal = w.fal;
+        total.cor += w.cor; total.comp += w.comp; total.req += w.req; if (w.fal !== null) total.fal = w.fal;
       }
-      total.bot = total.cor / 100;
+      total.bot = (total.cor + total.comp) / 100;
       return { day, week, total };
     };
     const reuValue = (s, col, key) => {
@@ -686,7 +688,7 @@
       if (!o) return null;
       const v = o[key];
       if (v === null || v === undefined) return null;
-      if ((key === 'cor' || key === 'req' || key === 'bot' || key === 'min') && !v) return null; // nothing that day: blank, like an empty cell
+      if ((key === 'cor' || key === 'comp' || key === 'req' || key === 'bot' || key === 'min') && !v) return null; // nothing that day: blank, like an empty cell
       return key === 'bot' ? Math.round(v * 10) / 10 : Math.round(v);
     };
     // the 6 columns of each opened day / week total with this balance (Fal positive: green)
