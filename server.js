@@ -639,6 +639,31 @@ async function ensureProbandoPivot(rvp) {
   broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
 }
 
+// "Productos" (hidden): the product list of Probando, its flower and Min, to stop depending on the Reunion tab.
+// Created once, filled with what Probando uses today (AppendBuilder.productosSeed); never rewritten here, so
+// what is typed in it stays. Nothing else reads it yet.
+const PRODUCTOS_SHEET = 'Productos';
+async function ensureProductosSheet(rvp, reunion, cosecha) {
+  if (rvp.sheets[PRODUCTOS_SHEET]) return;
+  const seed = AppendBuilder.productosSeed(reunion, cosecha, rvp);
+  const head = { bold: true, bg: '#1f4e78', color: '#ffffff', align: 'center' };
+  const cells = {};
+  ['Producto', 'Flor', 'Min', 'También se escribe', 'Origen'].forEach((h, i) => { cells[`${'ABCDE'[i]}1`] = { v: h, s: head }; });
+  seed.forEach((p, i) => {
+    const r = i + 2;
+    cells[`A${r}`] = { v: p.producto };
+    cells[`B${r}`] = { v: p.flor };
+    cells[`C${r}`] = { v: p.min };
+    cells[`E${r}`] = { v: p.origen };
+  });
+  const sheet = { maxRow: Math.max(200, seed.length + 50), maxCol: 10, colWidths: { A: 34, B: 20, C: 10, D: 24, E: 16 }, merges: [], cells, hidden: true };
+  const order = (rvp.sheetOrder || []).filter(n => n !== PRODUCTOS_SHEET);
+  await patchWorkbook('rvp', { meta: { sheetOrder: [...order, PRODUCTOS_SHEET] }, sheets: { [PRODUCTOS_SHEET]: sheet } });
+  console.log(` ${PRODUCTOS_SHEET}: hoja oculta creada con ${seed.length} productos`);
+  const { workbookName, sheetOrder, tables } = rvp;
+  broadcastBook('rvp', 'live', { deltas: {}, sheets: [PRODUCTOS_SHEET], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
+}
+
 // Finca COMPRA of Plan de cosecha arrives as Distribuidor "COMPRA" (appendBuilder.js). Pivots whose
 // Distribuidor filter picks CORTE also get COMPRA, once (compraV1): if someone later unchecks COMPRA,
 // it stays unchecked. Only the filter list changes; no data is touched.
@@ -768,6 +793,7 @@ async function syncAppend(reunion, cosecha) {
   await ensureProyReqSheet(rvp);
   await ensureGalleriaSheet(rvp);
   await ensureProbandoPivot(rvp);
+  await ensureProductosSheet(rvp, reunion, cosecha);
   const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
   const md5 = obj => crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
   const sig = md5(sheet.cells);

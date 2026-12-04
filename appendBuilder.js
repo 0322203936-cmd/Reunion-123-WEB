@@ -327,6 +327,40 @@ function buildAppendRows(reunionBook, cosechaBook, rvpBook) {
   ];
 }
 
+// "Productos" sheet of rvp, first fill: the same product list Probando uses today (Reunion tab col A, then
+// Plan de cosecha), Min from Reunion col C, and the flower each product falls under today (the most common
+// Flor General of its Append rows; with no rows, the longest known flower its name starts with)
+function productosSeed(reunionBook, cosechaBook, rvpBook) {
+  const products = productNames(reunionBook, cosechaBook);
+  const mins = reunionMins(reunionBook);
+  const reu = new Set();
+  const sheet = reunionBook.sheets.Reunion;
+  if (sheet) for (const [coord, cell] of Object.entries(sheet.cells)) {
+    const m = /^A(\d+)$/.exec(coord);
+    if (m && Number(m[1]) >= 3 && text(cell.v).trim()) reu.add(normName(cell.v));
+  }
+  const counts = new Map();
+  const flowers = new Set();
+  // the flowers of Flag (K) too, for products with no rows today
+  const flag = (rvpBook && rvpBook.sheets && rvpBook.sheets.Flag) || reunionBook.sheets.Flag;
+  if (flag) for (const [coord, cell] of Object.entries(flag.cells)) if (/^K\d+$/.test(coord) && text(cell.v).trim()) flowers.add(squash(cell.v));
+  for (const row of buildAppendRows(reunionBook, cosechaBook, rvpBook)) {
+    const fg = text(row[COL['Flor General (Formula)']]).trim();
+    if (!fg || fg === 'SIN CONSOLIDAR') continue;
+    flowers.add(fg.toUpperCase());
+    const p = normName(row[COL['Flor 123']]);
+    if (!p) continue;
+    if (!counts.has(p)) counts.set(p, new Map());
+    counts.get(p).set(fg, (counts.get(p).get(fg) || 0) + 1);
+  }
+  const byLength = [...flowers].sort((a, b) => b.length - a.length);
+  return [...products].map(([key, name]) => {
+    const c = counts.get(key);
+    const flor = c ? [...c].sort((a, b) => b[1] - a[1])[0][0] : (byLength.find(f => key === f || key.startsWith(`${f} `)) || '');
+    return { producto: name.replace(/\s+/g, ' ').trim(), flor, min: mins[squash(name)] || 0, origen: reu.has(key) ? 'Reunion' : 'Plan de cosecha' };
+  });
+}
+
 const HEAD_STYLE = { bold: true, bg: '#1f4e78', color: '#ffffff', align: 'center', border: { top: true, right: true, bottom: true, left: true } };
 const DATE_COLS = new Set([COL['Load Date'], COL['Fecha Produccion']]);
 
@@ -446,4 +480,4 @@ function buildCorteRows(reunionBook, cosechaBook, rvpBook) {
   return rows;
 }
 
-module.exports = { buildAppendSheet, buildAppendRows, buildCorteRows, HEADERS, planWeek, isoWeek };
+module.exports = { buildAppendSheet, buildAppendRows, buildCorteRows, productosSeed, HEADERS, planWeek, isoWeek };
