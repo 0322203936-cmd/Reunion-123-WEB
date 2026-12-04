@@ -363,6 +363,46 @@ function buildAppendRows(reunionBook, cosechaBook, rvpBook) {
   return rows;
 }
 
+// Products the "Productos" sheet does not have yet, to add them by themselves (server.js addNewProductos):
+// - an order (PegarData) or inventory row (Inventario, Inventario Viernes) whose flower finds none of the 3 levels
+//   (FLOR Color X tallos, FLOR Color, FLOR): new product FLOR Color (without the tallos, so its orders and its
+//   inventory, whatever their pack, land on the same line), flower guessed with Flag
+// - a product of Plan de cosecha (its cuts already have a line) that is not in the sheet, so its Min can be typed
+// [] while the sheet does not exist
+function productosNuevos(reunionBook, cosechaBook, rvpBook) {
+  const prod = productosOf(rvpBook);
+  if (!prod) return [];
+  const flagOf = flagLookup(reunionBook, rvpBook);
+  const products = productNames(reunionBook, cosechaBook, prod);
+  const out = new Map();
+  const add = (name, flor, origen) => {
+    const key = normName(name);
+    if (!key || prod.names.has(key) || prod.alias.has(key) || out.has(key)) return;
+    const f = text(flagOf(flor)).trim();
+    out.set(key, { producto: key, flor: f === 'SIN CONSOLIDAR' ? '' : f, origen });
+  };
+  for (const [key, name] of products) if (!prod.names.has(key) && !prod.alias.has(key)) add(name, name, 'Plan de cosecha');
+  const scan = (sheetName, florCol, colorCol, tallosCol, qtyCol, first, origen) => {
+    const sheet = reunionBook.sheets[sheetName];
+    if (!sheet) return;
+    const c = sheet.cells;
+    const v = (col, r) => (c[`${col}${r}`] || {}).v;
+    const last = lastRowOf(c, florCol);
+    for (let r = first; r <= last; r++) {
+      const flor = v(florCol, r);
+      if (text(flor).trim() === '' || (qtyCol && !num(v(qtyCol, r)))) continue;
+      const color = v(colorCol, r);
+      const keys = [normName(`${text(flor)} ${text(color)}X ${text(v(tallosCol, r))}`), normName(`${text(flor)} ${text(color)}`), normName(flor)];
+      if (keys.some(k => products.has(k)) || out.has(keys[1])) continue;
+      add(keys[1], flor, origen);
+    }
+  };
+  scan('PegarData', 'E', 'F', 'R', null, 2, 'Pedidos');
+  scan('Inventario', 'A', 'B', 'D', 'E', 2, 'Inventario');
+  scan('Inventario Viernes', 'A', 'B', 'D', 'E', 2, 'Inventario');
+  return [...out.values()];
+}
+
 // "Productos" sheet of rvp, first fill: the same product list Probando uses today (Reunion tab col A, then
 // Plan de cosecha), Min from Reunion col C, and the flower each product falls under today (the most common
 // Flor General of its Append rows; with no rows, the longest known flower its name starts with)
@@ -516,4 +556,4 @@ function buildCorteRows(reunionBook, cosechaBook, rvpBook) {
   return rows;
 }
 
-module.exports = { buildAppendSheet, buildAppendRows, buildCorteRows, productosSeed, HEADERS, planWeek, isoWeek };
+module.exports = { buildAppendSheet, buildAppendRows, buildCorteRows, productosSeed, productosNuevos, HEADERS, planWeek, isoWeek };

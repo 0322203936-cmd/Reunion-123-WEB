@@ -672,6 +672,33 @@ async function ensureProductosSheet(rvp, reunion, cosecha) {
   broadcastBook('rvp', 'live', { deltas: {}, sheets: [PRODUCTOS_SHEET], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
 }
 
+// New products (AppendBuilder.productosNuevos: an order / inventory flower with no line, a Plan de cosecha product
+// not in the sheet) are added at the end of "Productos" by themselves, Origen saying where they came from.
+// Rows are only added, never changed or deleted.
+async function addNewProductos(rvp, reunion, cosecha) {
+  const sheet = rvp.sheets[PRODUCTOS_SHEET];
+  if (!sheet) return;
+  const nuevos = AppendBuilder.productosNuevos(reunion, cosecha, rvp);
+  if (!nuevos.length) return;
+  let last = 1;
+  for (const coord of Object.keys(sheet.cells)) {
+    const m = /^[A-E](\d+)$/.exec(coord);
+    if (m && Number(m[1]) > last) last = Number(m[1]);
+  }
+  const cells = {};
+  nuevos.forEach((p, i) => {
+    const r = last + 1 + i;
+    cells[`A${r}`] = { v: p.producto };
+    cells[`B${r}`] = { v: p.flor };
+    cells[`E${r}`] = { v: p.origen };
+  });
+  const delta = { cells };
+  if (last + nuevos.length + 20 > (sheet.maxRow || 0)) delta.props = { maxRow: last + nuevos.length + 50 };
+  await patchWorkbook('rvp', { deltas: { [PRODUCTOS_SHEET]: delta } });
+  broadcastBook('rvp', 'live', { deltas: { [PRODUCTOS_SHEET]: delta }, sheets: [], deleted: [] });
+  console.log(` ${PRODUCTOS_SHEET}: nuevos ${nuevos.map(p => `${p.producto} (${p.origen})`).join(', ')}`);
+}
+
 // Finca COMPRA of Plan de cosecha arrives as Distribuidor "COMPRA" (appendBuilder.js). Pivots whose
 // Distribuidor filter picks CORTE also get COMPRA, once (compraV1): if someone later unchecks COMPRA,
 // it stays unchecked. Only the filter list changes; no data is touched.
@@ -802,6 +829,7 @@ async function syncAppend(reunion, cosecha) {
   await ensureGalleriaSheet(rvp);
   await ensureProbandoPivot(rvp);
   await ensureProductosSheet(rvp, reunion, cosecha);
+  await addNewProductos(rvp, reunion, cosecha);
   const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
   const md5 = obj => crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
   const sig = md5([sheet.cells, sheet.reunionMin]); // the Min too: a Min typed alone changes no cell
