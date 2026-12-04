@@ -2039,7 +2039,9 @@
     const colFields = (p.cols || []).length;
     const valuesInRows = (p.rows || []).includes('__values') && p.layout === 'compact';
     const multiValues = (p.values || []).length > 1 && !valuesInRows;
-    const rows = Number(m[2]) + colFields + (multiValues && colFields ? 1 : 0);
+    // Probando (Reunion view in columns): one more header row, the Inv · Min · Inv.Dispo · Cor … labels
+    const reuCols = p.id === 'pv_probando' && (p.layout || 'compact') === 'compact' && colFields >= 2 && (p.values || []).length === 1 && !valuesInRows;
+    const rows = Number(m[2]) + colFields + ((multiValues || reuCols) && colFields ? 1 : 0);
     const cols = colToIndex(m[1]) - 1 + (p.layout === 'compact' ? 1 : Math.max(1, (p.rows || []).length));
     return { rows, cols };
   }
