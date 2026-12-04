@@ -418,7 +418,9 @@ const TITLES_TO_ADD = ['CRISANTEMO'];
 // products asked for by hand (they are in Inventario but had no row in Reunion): added like a new flower of the
 // plan, at the end of their title's block; once there they are left alone
 const FLOWERS_TO_ADD = [
-  { name: 'ASTER MATSUMOTO RED', title: 'ASTER MATSUMOTO' } // 2026-12-04
+  { name: 'ASTER MATSUMOTO RED', title: 'ASTER MATSUMOTO' }, // 2026-12-04
+  { name: 'CRISANTEMO OSAKA PURPLE', title: 'CRISANTEMO' }, // 2026-12-04
+  { name: 'CRISANTEMO VERONICA PINK', title: 'CRISANTEMO' } // 2026-12-04
 ];
 async function addNewFlowers(reunion, cosecha) {
   const titles = TITLES_TO_ADD.map(n => ReunionRows.missingTitle(reunion, n)).filter(Boolean);
