@@ -499,7 +499,7 @@
     // Reunion view in columns (REUNION_PIVOTS, like the Reunion sheet): each day of an opened week, and its
     // "Total NN", is 7 columns Inv · Min · Cor · Comp · Bot · Req · Fal; a closed week and the grand total keep one (dif)
     const reuCols = REUNION_PIVOTS.has(p.id) && compact && colFields.length >= 2 && valueList.length === 1 && !valuesInRows;
-    // Comp = the bought flower (Distribuidor COMPRA), apart from Cor (CORTE); Bot and Fal count both, as before
+    // Comp = the bought flower (Distribuidor COMPRA), apart from Cor (CORTE); Fal counts both, Bot only the cut (Cor)
     const REU_KEYS = [['inv', 'Inv'], ['min', 'Min'], ['cor', 'Cor'], ['comp', 'Comp'], ['bot', 'Bot'], ['req', 'Req'], ['fal', 'Fal']];
     // the day the balance starts (today, or the first day after it): as in Reunion, Inv (whole inventory),
     // Min and Inv.Dispo (Inv - Min)
@@ -661,23 +661,23 @@
           // days before today: only what they had (Cor, Req); no Inv / Fal, the balance starts today
           if (!started && typeof dv === 'number') {
             // (not added to the week's totals: they add up from today, so Inv + Cor - Req = Fal)
-            day[k] = { inv: null, cor: b.cor, comp: b.comp, bot: (b.cor + b.comp) / 100, req: b.req, fal: null };
+            day[k] = { inv: null, cor: b.cor, comp: b.comp, bot: b.cor / 100, req: b.req, fal: null };
             continue;
           }
           const fal = inv + b.cor + b.comp - b.req;
-          day[k] = { inv, invraw: dayMin !== null ? stock : null, min: dayMin, cor: b.cor, comp: b.comp, bot: (b.cor + b.comp) / 100, req: b.req, fal };
+          day[k] = { inv, invraw: dayMin !== null ? stock : null, min: dayMin, cor: b.cor, comp: b.comp, bot: b.cor / 100, req: b.req, fal };
           if (w.inv === null) w.inv = inv;
           if (total.inv === null) total.inv = inv;
           if (dayMin !== null) { w.min = dayMin; total.min = dayMin; }
           w.cor += b.cor; w.comp += b.comp; w.req += b.req; w.fal = fal;
           carryBal = fal;
         }
-        w.bot = (w.cor + w.comp) / 100;
+        w.bot = w.cor / 100;
         if (w.inv === null) w.fal = null; // a week entirely before today
         week[wkKey] = w;
         total.cor += w.cor; total.comp += w.comp; total.req += w.req; if (w.fal !== null) total.fal = w.fal;
       }
-      total.bot = (total.cor + total.comp) / 100;
+      total.bot = total.cor / 100;
       return { day, week, total };
     };
     const reuValue = (s, col, key) => {
