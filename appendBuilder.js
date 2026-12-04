@@ -358,6 +358,15 @@ function buildAppendRows(reunionBook, cosechaBook, rvpBook) {
     ...requerimientoRows(reunionBook, flagOf, products)
   ];
   for (const row of rows) {
+    // a cut / purchase line of Plan de cosecha whose "product + COLOR" is a product of the sheet goes to it
+    // (e.g. ASTER FUJIMI + PURPLE -> ASTER FUJIMI PURPLE, where its inventory and orders are)
+    if (prod && row[COL.STATUS] === 'Proyeccion') {
+      const withColor = normName(`${text(row[COL['Flor 123']])} ${text(row[COL['Flor Color']])}`);
+      if (withColor !== normName(row[COL['Flor 123']]) && prod.names.has(withColor)) {
+        row[COL['Flor 123']] = prod.names.get(withColor);
+        row[COL['Flor y Color']] = florYColor(row[COL['Flor 123']]);
+      }
+    }
     // trimmed (Flag has e.g. "EUCALYPTUS "), so a product of the sheet and one left to Flag land on one flower
     row[COL['Flor Productos']] = (prod && prod.flor.get(normName(row[COL['Flor 123']]))) || squash(row[COL['Flor General (Formula)']]) || null;
   }
