@@ -35,6 +35,7 @@
   const formulaInput = document.getElementById('formulaInput');
   const cellMetaBadge = document.getElementById('cellMetaBadge');
   const sheetTabsList = document.getElementById('sheetTabsList');
+  document.getElementById('btnResetPivot')?.addEventListener('click', () => window.MauriPivot && window.MauriPivot.resetView(activeSheet));
   // tabs without a scrollbar (it cut them): the mouse wheel moves them sideways
   sheetTabsList.addEventListener('wheel', e => { if (!e.deltaX && e.deltaY) { sheetTabsList.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 
@@ -1619,6 +1620,9 @@
   }
 
   function renderSheetTabs() {
+    // "↺ Restablecer vista" (top bar) only on Probando (pivot.js resetView)
+    const resetBtn = document.getElementById('btnResetPivot');
+    if (resetBtn) resetBtn.hidden = !(WB_KEY === 'rvp' && activeSheet === 'Probando');
     const order = visibleSheets();
     const canDelete = order.length > 1;
     sheetTabsList.innerHTML = order
@@ -2072,7 +2076,6 @@
     measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
     measureCtx.font = `600 11px ${baseFont.family}`;
     let px = measureCtx.measureText('Corte Diario').width + measureCtx.measureText('Corte Semanal').width + 2 * 18 + 4;
-    if (sheetName === 'Probando') px += measureCtx.measureText('↺ Restablecer vista').width + 22; // its button next to them
     for (let r = 1; r <= sheet.maxRow; r++) {
       if (hiddenRows.has(r)) continue;
       const text = cellText(sheet, r, col);

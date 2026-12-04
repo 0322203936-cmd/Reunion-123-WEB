@@ -1534,7 +1534,6 @@
         return `<span class="pv-corte">`
           + `<button type="button" class="pv-corte-btn${mode === 'diario' ? ' active' : ''}" data-pv="${escapeHtml(p.id)}" data-mode="diario" title="Semana actual: solo de hoy al viernes">Corte Diario</button>`
           + `<button type="button" class="pv-corte-btn${mode === 'semanal' ? ' active' : ''}" data-pv="${escapeHtml(p.id)}" data-mode="semanal" title="Semana actual completa (sábado a viernes)">Corte Semanal</button>`
-          + (REUNION_PIVOTS.has(p.id) ? `<button type="button" class="pv-reset-btn" data-pv="${escapeHtml(p.id)}" title="Quita los filtros de esta computadora y cierra todo">↺ Restablecer vista</button>` : '')
           + `</span>`;
       }
       if (p.toggles) {
@@ -1578,24 +1577,6 @@
     if (i >= 0) list.splice(i, 1); else list.push(t.value);
   }
   document.addEventListener('mousedown', e => {
-    // Probando: "Restablecer vista" — this computer's view back to the start: every Distribuidor, every
-    // flower (no unchecked items), all closed. Only this computer; nothing of the book changes
-    const rbtn = e.target.closest && e.target.closest('.pv-reset-btn');
-    if (rbtn) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const p = pivots().find(x => x.id === rbtn.dataset.pv);
-      if (!p) return;
-      changePersonal(p, w => {
-        w.filters = (p.filters || []).map(f => ({ field: f.field, selected: null }));
-        w.hidden = {};
-        w.collapsed = {};
-        w.expanded = {};
-      });
-      redrawMine(p);
-      App().toast('Vista restablecida');
-      return;
-    }
     const cbtn = e.target.closest && e.target.closest('.pv-corte-btn');
     if (cbtn) {
       e.preventDefault();
@@ -1992,5 +1973,20 @@
     }
   }, 700);
 
-  window.MauriPivot = { onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
+  // Probando: "↺ Restablecer vista" (top bar, app.js) — this computer's view back to the start: every Distribuidor,
+  // every flower (no unchecked items), all closed. Only this computer; nothing of the book changes
+  function resetView(sheetName) {
+    const p = pivots().find(x => REUNION_PIVOTS.has(x.id) && x.sheet === sheetName);
+    if (!p) return;
+    changePersonal(p, w => {
+      w.filters = (p.filters || []).map(f => ({ field: f.field, selected: null }));
+      w.hidden = {};
+      w.collapsed = {};
+      w.expanded = {};
+    });
+    redrawMine(p);
+    App().toast('Vista restablecida');
+  }
+
+  window.MauriPivot = { resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();
