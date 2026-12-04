@@ -1016,13 +1016,17 @@
   //   no typing, paste, delete, cut, fill, format, rows, sort, rename / delete / move the tab.
   //   "Ocultar ▾ -> Desbloquear página" unlocks it on this page only, until it is locked again or the page reloads.
   //   The server's own updates are not affected (they don't go through these user actions).
-  function isLockedSheet(name) { return WB_KEY === 'reunion' && name === LOCKED_SHEET && !lockedSheetOpen; }
+  // Probando (Requerimiento Vs Proyeccion) is always locked the same way: its numbers come from the data; only its
+  // Min is typed, by double click (pivot.js, saved in Productos), and its filters / + - still work
+  const isProbandoLocked = name => WB_KEY === 'rvp' && name === 'Probando';
+  function isLockedSheet(name) { return (WB_KEY === 'reunion' && name === LOCKED_SHEET && !lockedSheetOpen) || isProbandoLocked(name); }
   // true (and a notice) when the action would change the locked sheet; quiet: no notice (previews)
   function lockedEdit(names = [activeSheet], quiet = false) {
     if (!names.some(isLockedSheet)) return false;
     if (!quiet && Date.now() - lockToastAt > 1500) {
       lockToastAt = Date.now();
-      showToast('Reunion se llena sola desde Plan de cosecha. Para editar: Ocultar ▾ → Desbloquear página', true);
+      showToast(names.some(isProbandoLocked) ? 'Probando se calcula solo y no se edita. El Min: doble clic en su celda'
+        : 'Reunion se llena sola desde Plan de cosecha. Para editar: Ocultar ▾ → Desbloquear página', true);
     }
     return true;
   }
