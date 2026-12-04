@@ -415,9 +415,16 @@ let lastReunionEdit = Date.now(); // after a restart it also waits a minute
 let flowersRetry = null;
 // titles to put above their flowers when Reunion doesn't have them (requested: CRISANTEMO)
 const TITLES_TO_ADD = ['CRISANTEMO'];
+// products asked for by hand (they are in Inventario but had no row in Reunion): added like a new flower of the
+// plan, at the end of their title's block; once there they are left alone
+const FLOWERS_TO_ADD = [
+  { name: 'ASTER MATSUMOTO RED', title: 'ASTER MATSUMOTO' } // 2026-12-04
+];
 async function addNewFlowers(reunion, cosecha) {
   const titles = TITLES_TO_ADD.map(n => ReunionRows.missingTitle(reunion, n)).filter(Boolean);
-  const missing = ReunionRows.missingFlowers(reunion, cosecha);
+  const have = ReunionRows.reunionLayout(reunion.sheets.Reunion).names;
+  const requested = FLOWERS_TO_ADD.filter(f => !have.has(CosechaCor.norm(f.name))).map(f => ({ name: f.name, group: CosechaCor.norm(f.title) }));
+  const missing = [...ReunionRows.missingFlowers(reunion, cosecha), ...requested];
   if (!missing.length && !titles.length) return;
   if (Date.now() - lastReunionEdit < 60 * 1000) {
     if (!flowersRetry) flowersRetry = setTimeout(() => { flowersRetry = null; scheduleCorSync(); }, 30 * 1000);
@@ -437,7 +444,7 @@ async function addNewFlowers(reunion, cosecha) {
     res.touched.forEach(n => touched.add(n));
     added.push(`título ${info.name} (fila ${res.row})`);
   }
-  for (const flower of ReunionRows.missingFlowers(reunion, cosecha)) {
+  for (const flower of [...ReunionRows.missingFlowers(reunion, cosecha), ...requested]) {
     const res = ReunionRows.addFlower(reunion, flower);
     if (!res) continue;
     res.touched.forEach(n => touched.add(n));
