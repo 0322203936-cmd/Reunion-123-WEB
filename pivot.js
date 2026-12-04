@@ -41,6 +41,7 @@
   // that week: Corte / Compra / Inventario by Flor 123 + Grado (when it has one), the requirement (FIRME / ESTIMADO, by
   // customer) and dif. Uses this computer's filters and Corte Diario / Semanal, like the table.
   const PANEL_PIVOTS = new Set(['pv_weeks_orders', 'pv_probando']); // pv_probando: "Probando", copy of Orders to try new things
+  const minState = {}; // pivot id -> { cells: { coord: flower / product name }, sheet, source }: the Min cells drawn now
   const panelState = {}; // pivot id -> { cells: { coord: { flor, week } }, view, cut } of what is drawn now
 
   function escapeHtml(s) {
@@ -689,10 +690,12 @@
       return key === 'bot' ? Math.round(v * 10) / 10 : Math.round(v);
     };
     // the 6 columns of each opened day / week total with this balance (Fal positive: green)
-    const reuFillCols = (row, s, base) => columns.forEach((col, i) => {
+    const reuFillCols = (row, s, base, minName) => columns.forEach((col, i) => {
       if (!col.group) return;
       const v = reuValue(s, col, col.measure);
       put(row, lab + i, v, reuColStyle(col, base));
+      // Min of a flower / product: double click types it (saved in the "Productos" sheet, see minState)
+      if (minName && col.measure === 'min') grid[row][lab + i].minEdit = minName;
       if (col.measure === 'fal' && typeof v === 'number' && v > 0) grid[row][lab + i].green = true;
     });
     const reuFill = (row, s, key, style) => columns.forEach((col, i) => {
@@ -736,7 +739,7 @@
           const sameAsFlower = depth === 1 && String(ch.value ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === String(node.value ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
           const s = reuLevel ? reuSeries(ch.records, sameAsFlower ? 0 : reuMinOf(ch.value)) : null;
           // (a closed week keeps the table's value, "Suma de dif", as in Orders; an opened day gets its 6 columns)
-          if (s && reuCols) reuFillCols(rr, s, style);
+          if (s && reuCols) reuFillCols(rr, s, style, sameAsFlower ? null : ch.value);
           rr++;
         }
         const blockTop = rr - 1; // (the flower's row: rr already moved past it)
@@ -955,6 +958,8 @@
     // the last output written is the one on screen (shared, then this computer's own view)
     const panelCells = {};
     if (PANEL_PIVOTS.has(p.id)) panelState[p.id] = { cells: panelCells, view: p, cut, sheet: p.sheet };
+    const minCells = {};
+    if (REUNION_PIVOTS.has(p.id)) minState[p.id] = { cells: minCells, sheet: p.sheet, source: p.source.sheet };
     grid.forEach((row, i) => {
       if (!row) return;
       row.forEach((cell, j) => {
@@ -963,6 +968,7 @@
         const coord = `${indexToCol(left + j)}${top + i}`;
         if (cell.toggle) p.toggles[coord] = cell.toggle;
         if (cell.info) panelCells[coord] = cell.info;
+        if (cell.minEdit) minCells[coord] = cell.minEdit;
         const entry = {};
         if (cell.v !== null && cell.v !== undefined && cell.v !== '') entry.v = cell.v;
         if (cell.s && Object.keys(cell.s).length) entry.s = JSON.parse(JSON.stringify(cell.s));
@@ -1913,6 +1919,38 @@
     else if (dgPanel) closeDesglose();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && dgPanel) closeDesglose(); });
+  // Probando: double click on a Min types it; it is kept in the hidden "Productos" sheet (server /api/productos/min)
+  // and goes on the Append Min right away on this page (the server rebuilds Append for the others)
+  document.addEventListener('dblclick', async e => {
+    const td = e.target.closest && e.target.closest('.excel-grid td[data-coord]');
+    if (!td) return;
+    const sheetName = App().getActiveSheet();
+    const id = Object.keys(minState).find(k => minState[k].sheet === sheetName && minState[k].cells[td.dataset.coord]);
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const st = minState[id];
+    const name = st.cells[td.dataset.coord];
+    const now = (wb().sheets[sheetName].cells[td.dataset.coord] || {}).v;
+    const typed = window.prompt(`Min de ${name}`, now === null || now === undefined ? '' : String(now));
+    if (typed === null) return;
+    const min = Number(String(typed).replace(/,/g, '').trim() || 0);
+    if (!Number.isFinite(min) || min < 0) { App().toast('El Min debe ser un número de 0 en adelante', true); return; }
+    try {
+      const res = await fetch('/api/productos/min', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ producto: name, min }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) { App().toast(out.error || 'No se pudo guardar el Min', true); return; }
+    } catch (err) { App().toast('No se pudo guardar el Min (sin conexión)', true); return; }
+    const src = wb().sheets[st.source];
+    if (src) {
+      const key = String(name).replace(/s+/g, ' ').trim().toUpperCase();
+      src.reunionMin = { ...(src.reunionMin || {}) };
+      if (min) src.reunionMin[key] = min; else delete src.reunionMin[key];
+    }
+    const p = pivots().find(x => x.id === id);
+    if (p) { dropSourceCache(); renderPivot(p); App().markDirty(p.sheet); }
+    App().toast(`Min de ${name}: ${min}`);
+  }, true);
   // another sheet or book: the panel belongs to the table it came from
   window.addEventListener('mauri:workbook-switch', closeDesglose);
   setInterval(() => {

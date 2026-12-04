@@ -804,7 +804,7 @@ async function syncAppend(reunion, cosecha) {
   await ensureProductosSheet(rvp, reunion, cosecha);
   const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
   const md5 = obj => crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
-  const sig = md5(sheet.cells);
+  const sig = md5([sheet.cells, sheet.reunionMin]); // the Min too: a Min typed alone changes no cell
   if (sig === appendSig && rvp.sheets.Append) return; // nothing new
   const order = rvp.sheetOrder || [];
   const meta = order.includes('Append') ? {} : { sheetOrder: [...order, 'Append'] };
@@ -1575,6 +1575,28 @@ async function handleRequest(req, res) {
     for (const k of keys) if (h.entries[k]) h.entries[k].unseen = false;
     saveCorHistorySoon();
     broadcastCor();
+    return sendJson(res, 200, { ok: true });
+  }
+  // Min typed in Probando: { producto, min } goes to column C of its row in the hidden "Productos" sheet (only a
+  // product already there; none is added here), then Append (its Min) is rebuilt
+  if (pathname === '/api/productos/min' && req.method === 'POST') {
+    let parsed;
+    try { parsed = JSON.parse(await readRequestBody(req, 64 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'JSON inválido' }); }
+    const key = String((parsed && parsed.producto) ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const min = Number(parsed && parsed.min);
+    if (!key || !Number.isFinite(min) || min < 0) return sendJson(res, 400, { error: 'Producto o Min inválido' });
+    const rvp = await loadWorkbook('rvp');
+    const sheet = rvp.sheets[PRODUCTOS_SHEET];
+    if (!sheet) return sendJson(res, 404, { error: 'No existe la pestaña Productos' });
+    const row = Object.keys(sheet.cells).map(c => /^A(\d+)$/.exec(c)).find(m => m && Number(m[1]) >= 2
+      && String(sheet.cells[m[0]].v ?? '').replace(/\s+/g, ' ').trim().toUpperCase() === key);
+    if (!row) return sendJson(res, 404, { error: `${parsed.producto} no está en la pestaña Productos` });
+    const delta = { cells: { [`C${row[1]}`]: { ...(sheet.cells[`C${row[1]}`] || {}), v: min } } };
+    await patchWorkbook('rvp', { deltas: { [PRODUCTOS_SHEET]: delta } });
+    broadcastBook('rvp', 'live', { deltas: { [PRODUCTOS_SHEET]: delta }, sheets: [], deleted: [] });
+    console.log(` ${PRODUCTOS_SHEET}: Min de ${key} = ${min}`);
+    appendDirty = true;
+    await ensureAppend();
     return sendJson(res, 200, { ok: true });
   }
   // Cor typed in Reunion: { writes: [{ product, serial, value }] } goes to Plan de cosecha (finca Isabela)
