@@ -2630,3 +2630,11 @@ td.wk-off { background: #fde2e2 !important; color: #c00000 !important; font-weig
 /* the desglose sits to the left of the field list (open: 300px, shrunk to its strip: 28px), never on top of it */
 body.pv-panel-open .pv-dg-panel { right: 312px; }
 body.pv-panel-open.pv-panel-min .pv-dg-panel { right: 40px; }
+
+/* Probando: Inventario | Inv. Viernes (only one inventory counts) */
+.probando-inv { display: inline-flex; gap: 0; margin-right: 6px; }
+.probando-inv[hidden] { display: none; }
+.probando-inv .top-util-btn { border-radius: 0; }
+.probando-inv .top-util-btn:first-child { border-radius: 4px 0 0 4px; }
+.probando-inv .top-util-btn:last-child { border-radius: 0 4px 4px 0; }
+.probando-inv .top-util-btn.active { background: #ffffff; color: #15803d; font-weight: 700; }

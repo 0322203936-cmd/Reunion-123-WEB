@@ -431,6 +431,13 @@
   function computeGrid(p, cut) {
     const { fields, records } = readSource(p);
     let data = records.filter(r => passesFilters(p, r, cut));
+    // Reunion view: only ONE inventory, the one this computer picked (Inventario or Inventario Viernes, top bar):
+    // both are taken as today's stock, so together they would count twice
+    if (REUNION_PIVOTS.has(p.id)) {
+      const inv = probandoInv();
+      data = data.filter(rec => !String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario')
+        || String(rec.Distribuidor ?? '').trim().toUpperCase() === inv);
+    }
     // Reunion view: the inventory is today's stock, so its rows count on TODAY (week and day), not on the day it
     // was counted (else Corte Diario still showed that past day's column, empty). Copies: the source stays as is.
     if (REUNION_PIVOTS.has(p.id) && (p.cols || [])[1] === 'Fecha Produccion') {
@@ -1973,6 +1980,17 @@
     }
   }, 700);
 
+  // Probando: which inventory it uses, Inventario (default) or Inventario Viernes; this computer only (top bar, app.js)
+  const PROBANDO_INV_KEY = 'reunion123_probando_inv';
+  function probandoInv() {
+    try { return localStorage.getItem(PROBANDO_INV_KEY) === 'INVENTARIO VIERNES' ? 'INVENTARIO VIERNES' : 'INVENTARIO'; } catch (e) { return 'INVENTARIO'; }
+  }
+  function setProbandoInv(sheetName, inv) {
+    try { localStorage.setItem(PROBANDO_INV_KEY, inv === 'INVENTARIO VIERNES' ? inv : 'INVENTARIO'); } catch (e) { /* this visit only */ }
+    const p = pivots().find(x => REUNION_PIVOTS.has(x.id) && x.sheet === sheetName);
+    if (p) { dropSourceCache(); redrawMine(p); }
+  }
+
   // Probando: "↺ Restablecer vista" (top bar, app.js) — this computer's view back to the start: every Distribuidor,
   // every flower (no unchecked items), all closed. Only this computer; nothing of the book changes
   function resetView(sheetName) {
@@ -1988,5 +2006,5 @@
     App().toast('Vista restablecida');
   }
 
-  window.MauriPivot = { resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
+  window.MauriPivot = { probandoInv, setProbandoInv, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();
