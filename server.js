@@ -422,11 +422,19 @@ const FLOWERS_TO_ADD = [
   { name: 'CRISANTEMO OSAKA PURPLE', title: 'CRISANTEMO' }, // 2026-12-04
   { name: 'CRISANTEMO VERONICA PINK', title: 'CRISANTEMO' } // 2026-12-04
 ];
+// foliage in Inventario / orders with no title in Reunion: a row of its own below SOLIDAGO (2026-12-04)
+const STANDALONE_TO_ADD = [
+  { name: 'PIÑONERO', after: 'SOLIDAGO' },
+  { name: 'PINO', after: 'SOLIDAGO' },
+  { name: 'GREGGII', after: 'SOLIDAGO' }
+];
 async function addNewFlowers(reunion, cosecha) {
   const titles = TITLES_TO_ADD.map(n => ReunionRows.missingTitle(reunion, n)).filter(Boolean);
   const have = ReunionRows.reunionLayout(reunion.sheets.Reunion).names;
   const requested = FLOWERS_TO_ADD.filter(f => !have.has(CosechaCor.norm(f.name))).map(f => ({ name: f.name, group: CosechaCor.norm(f.title) }));
-  const missing = [...ReunionRows.missingFlowers(reunion, cosecha), ...requested];
+  // flowers with no title, each its own row right below `after` (inserted in reverse order to end up A..Z)
+  const standalone = STANDALONE_TO_ADD.filter(f => !have.has(CosechaCor.norm(f.name)));
+  const missing = [...ReunionRows.missingFlowers(reunion, cosecha), ...requested, ...standalone];
   if (!missing.length && !titles.length) return;
   if (Date.now() - lastReunionEdit < 60 * 1000) {
     if (!flowersRetry) flowersRetry = setTimeout(() => { flowersRetry = null; scheduleCorSync(); }, 30 * 1000);
@@ -451,6 +459,12 @@ async function addNewFlowers(reunion, cosecha) {
     if (!res) continue;
     res.touched.forEach(n => touched.add(n));
     added.push(`${flower.name} (fila ${res.row})`);
+  }
+  for (const f of standalone) {
+    const res = ReunionRows.addStandalone(reunion, f.name, f.after);
+    if (!res) continue;
+    res.touched.forEach(n => touched.add(n));
+    added.push(`${f.name} (fila ${res.row})`);
   }
   if (!added.length) return;
   const sheets = {};

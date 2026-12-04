@@ -319,4 +319,41 @@ function addTitle(reunionBook, info) {
   return { row: at, touched };
 }
 
-module.exports = { missingTitle, addTitle, missingFlowers, addFlower, planFlowers, reunionLayout, insertRows, adjustRowRefs, shiftFormula };
+// ---------------------------------------------------------------- a flower with no title
+// a row of its own right below the flower named `after` (e.g. the foliage SOLIDAGO), copying that row's formulas
+// and formats (Inv by Inventario's flor, Req by PegarData's FLOR): { row, touched } or null
+function addStandalone(reunionBook, name, after) {
+  const sheet = reunionBook.sheets[SHEET];
+  const cells = sheet.cells;
+  const layout = reunionLayout(sheet);
+  if (layout.names.has(norm(name))) return null;
+  let model = null;
+  for (const [coord, cell] of Object.entries(cells)) {
+    const m = /^A(\d+)$/.exec(coord);
+    if (m && norm(cell.v) === norm(after)) { model = Number(m[1]); break; }
+  }
+  if (!model) return null;
+  const at = model + 1;
+  const touched = insertRows(reunionBook, at, 1);
+  for (const [coord, cell] of Object.entries({ ...sheet.cells })) {
+    const m = /^([A-Z]+)(\d+)$/.exec(coord);
+    if (!m || Number(m[2]) !== model) continue;
+    const copy = {};
+    if (cell.s) copy.s = JSON.parse(JSON.stringify(cell.s));
+    if (cell.f) copy.f = shiftFormula(cell.f, 1);
+    if (m[1] === 'A') copy.v = name;
+    if (Object.keys(copy).length) sheet.cells[`${m[1]}${at}`] = copy;
+  }
+  if (!sheet.cells[`A${at}`]) sheet.cells[`A${at}`] = { v: name };
+  for (const cf of sheet.condFormats || []) {
+    const add = [];
+    for (const ref of cf.ranges || []) {
+      const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(ref);
+      if (m && Number(m[2]) === model && (!m[4] || Number(m[4]) === model)) add.push(m[3] ? `${m[1]}${at}:${m[3]}${at}` : `${m[1]}${at}`);
+    }
+    if (add.length) cf.ranges = [...cf.ranges, ...add];
+  }
+  return { row: at, touched };
+}
+
+module.exports = { addStandalone, missingTitle, addTitle, missingFlowers, addFlower, planFlowers, reunionLayout, insertRows, adjustRowRefs, shiftFormula };
