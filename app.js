@@ -2072,6 +2072,7 @@
     measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
     measureCtx.font = `600 11px ${baseFont.family}`;
     let px = measureCtx.measureText('Corte Diario').width + measureCtx.measureText('Corte Semanal').width + 2 * 18 + 4;
+    if (sheetName === 'Probando') px += measureCtx.measureText('↺ Restablecer vista').width + 22; // its button next to them
     for (let r = 1; r <= sheet.maxRow; r++) {
       if (hiddenRows.has(r)) continue;
       const text = cellText(sheet, r, col);
