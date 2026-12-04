@@ -808,7 +808,9 @@ html, body {
   height: 100%;
   gap: 3px;
   overflow-x: auto;
+  scrollbar-width: none; /* the scrollbar took the bar's height and cut the tabs; the mouse wheel scrolls them */
 }
+.sheet-tabs-list::-webkit-scrollbar { display: none; }
 
 .sheet-tab {
   height: 26px;

@@ -35,6 +35,8 @@
   const formulaInput = document.getElementById('formulaInput');
   const cellMetaBadge = document.getElementById('cellMetaBadge');
   const sheetTabsList = document.getElementById('sheetTabsList');
+  // tabs without a scrollbar (it cut them): the mouse wheel moves them sideways
+  sheetTabsList.addEventListener('wheel', e => { if (!e.deltaX && e.deltaY) { sheetTabsList.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 
   // Format toolbar DOM references
   const btnPaste = document.getElementById('btnPaste');
