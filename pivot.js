@@ -584,10 +584,18 @@
       if (!valueList.length) return;
       columns.forEach((col, i) => {
         if (!col.group) { put(rr, lab + i, cellValue(records, col), style); return; }
-        // rows without their own balance (customers, orders): only what they ask for, in Req
+        // rows without their own balance (customers, orders, CORTE and its colour): what they ask for in Req,
+        // and what was cut / bought in Cor / Comp (only to inform: no Inv / Fal)
         const subset = records.filter(rec => col.leaf.path.every((x, j) => itemKey(rec[colFields[j]]) === itemKey(x)));
-        const req = subset.reduce((t, rec) => t + (Number(rec['Total de tallos 2']) || 0), 0);
-        put(rr, lab + i, col.measure === 'req' && req ? Math.round(req) : null, reuColStyle(col, style));
+        let req = 0, cor = 0, comp = 0;
+        for (const rec of subset) {
+          if (isReq(rec)) req += Number(rec['Total de tallos 2']) || 0;
+          else if (isInv(rec)) continue;
+          else if (String(rec.Distribuidor ?? '').trim().toUpperCase() === 'COMPRA') comp += Number(rec['Total Tallos 1']) || 0;
+          else cor += Number(rec['Total Tallos 1']) || 0;
+        }
+        const v = { req, cor, comp }[col.measure];
+        put(rr, lab + i, v ? Math.round(v) : null, reuColStyle(col, style));
       });
     };
     const rowTree = buildTree(p, data, rowFields);
