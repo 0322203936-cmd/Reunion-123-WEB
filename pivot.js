@@ -428,9 +428,9 @@
 
   // ---------------------------------------------------------------- layout
   // compact: all row fields in one indented column; outline/tabular: one column per row field
-  function computeGrid(p, cut) {
-    const { fields, records } = readSource(p);
-    let data = records.filter(r => passesFilters(p, r, cut));
+  // Reunion view (Probando): the records as it counts them — one inventory only, inventory on today, the plan's
+  // weekly cut on its Saturday. Used by the table and by its desglose panel, so both count the same
+  function reunionRecords(p, data) {
     // Reunion view: only ONE inventory (both are taken as today's stock, together they would count twice). The
     // Distribuidor filter lets pick only one of them; with both in (e.g. (Todas)) Inventario counts, not Viernes
     if (REUNION_PIVOTS.has(p.id)) {
@@ -464,6 +464,11 @@
         return sat === null ? rec : { ...rec, 'Fecha Produccion': sat };
       });
     }
+    return data;
+  }
+  function computeGrid(p, cut) {
+    const { fields, records } = readSource(p);
+    const data = reunionRecords(p, records.filter(r => passesFilters(p, r, cut)));
     const rowFields = (p.rows || []).filter(f => f !== VALUES && fields.includes(f));
     const colFields = (p.cols || []).filter(f => f !== VALUES && fields.includes(f));
     const values = (p.values || []).filter(v => fields.includes(v.field));
@@ -758,6 +763,20 @@
           const s = reuLevel ? reuSeries(ch.records, sameAsFlower ? 0 : reuMinOf(ch.value)) : null;
           // (a closed week keeps the table's value, "Suma de dif", as in Orders; an opened day gets its 6 columns)
           if (s && reuCols) reuFillCols(rr, s, style, sameAsFlower ? null : ch.value);
+          // desglose of an opened day / week total too (flower and product rows): what makes that number, with its
+          // grades — Inv: the inventory (only where the stock starts), Cor / Bot: the cut, Comp: the purchase, Req: the
+          // orders, Fal: all of it. Min and the carried Inv of the next days have none
+          if (s && reuCols && PANEL_PIVOTS.has(p.id)) {
+            columns.forEach((col, i) => {
+              const cell = col.group && !col.grand && grid[rr] && grid[rr][lab + i];
+              const path = (col.leaf && col.leaf.path) || [];
+              if (!cell || !path.length || col.measure === 'min') return;
+              const start = path.length === 2 && `${itemKey(path[0])}|${itemKey(path[1])}` === reuStartKey;
+              if (col.measure === 'inv' && path.length === 2 && !start) return;
+              cell.info = { flor: depth === 0 ? ch.value : node.value, product: depth === 1 ? ch.value : undefined,
+                week: path[0], day: path.length === 2 ? path[1] : undefined, measure: col.measure, mname: col.mname };
+            });
+          }
           rr++;
         }
         const blockTop = rr - 1; // (the flower's row: rr already moved past it)
@@ -1841,8 +1860,15 @@
     const rowField = (view.rows || [])[0];
     const colField = (view.cols || [])[0];
     const { records } = readSource(view);
-    const recs = records.filter(rec => passesFilters(view, rec, st.cut)
-      && itemKey(rec[rowField]) === itemKey(info.flor) && itemKey(rec[colField]) === itemKey(info.week));
+    const kindOf = rec => (txt(rec.STATUS).toLowerCase() === 'requerimiento' ? 'req' : txt(rec.STATUS).toLowerCase().startsWith('inventario') ? 'inv'
+      : txt(rec.Distribuidor).toUpperCase() === 'COMPRA' ? 'comp' : 'cor');
+    // an opened day's cell (Probando): its product, its day and what that column counts
+    const want = { inv: 'inv', invraw: 'inv', cor: 'cor', bot: 'cor', comp: 'comp', req: 'req' }[info.measure];
+    const recs = reunionRecords(view, records.filter(rec => passesFilters(view, rec, st.cut))).filter(rec =>
+      itemKey(rec[rowField]) === itemKey(info.flor) && itemKey(rec[colField]) === itemKey(info.week)
+      && (info.product === undefined || itemKey(rec[(view.rows || [])[1]]) === itemKey(info.product))
+      && (info.day === undefined || itemKey(rec[(view.cols || [])[1]]) === itemKey(info.day))
+      && (!want || kindOf(rec) === want));
     const supply = new Map(); // Distribuidor -> { total, items: Map(label -> n) }
     const clients = new Map();
     let req = 0, firme = 0, estimado = 0;
@@ -1885,9 +1911,11 @@
     const oferta = groups.reduce((s, [, g]) => s + g.total, 0);
     return { groups, oferta, req, firme, estimado, custs, dif: oferta - req };
   }
-  function panelHtml(info, d) {
+  function panelHtml(info, d, view) {
     const row = (l, n, cls = '') => `<div class="pv-dg-row ${cls}"><span>${l}</span><span>${n}</span></div>`;
-    let h = `<div class="pv-dg-head"><span>${escapeHtml(itemLabel(info.flor))} · Semana ${escapeHtml(itemLabel(info.week))}</span>`
+    const when = info.day !== undefined ? labelOf(view, (view.cols || [])[1], info.day) : `Semana ${itemLabel(info.week)}`;
+    const what = info.product !== undefined ? itemLabel(info.product) : itemLabel(info.flor);
+    let h = `<div class="pv-dg-head"><span>${escapeHtml(what)} · ${escapeHtml(String(when))}${info.mname ? ` · ${escapeHtml(info.mname)}` : ''}</span>`
       + `<button type="button" class="pv-dg-close" title="Cerrar">×</button></div>`;
     for (const [dist, g] of d.groups) {
       h += row(escapeHtml(dist), fmtN(g.total), 'pv-dg-group');
@@ -1896,7 +1924,7 @@
         h += row(`${escapeHtml(name)}${grado ? ` <em>${escapeHtml(grado)}</em>` : ''}`, fmtN(n), 'pv-dg-item');
       }
     }
-    if (!d.groups.length) h += row('Sin oferta esta semana', '', 'pv-dg-item');
+    if (!d.groups.length) h += row(info.day !== undefined ? 'Sin oferta este día' : 'Sin oferta esta semana', '', 'pv-dg-item');
     h += '<div class="pv-dg-sep"></div>' + row('Oferta total', fmtN(d.oferta), 'pv-dg-group');
     h += row('Requerimiento', d.req ? `-${fmtN(d.req)}` : '0', 'pv-dg-group pv-dg-neg');
     h += row('FIRME', d.firme ? `-${fmtN(d.firme)}` : '0', 'pv-dg-item') + row('ESTIMADO', d.estimado ? `-${fmtN(d.estimado)}` : '0', 'pv-dg-item');
@@ -1930,7 +1958,7 @@
       dgPanel.addEventListener('click', e => { if (e.target.closest('.pv-dg-close')) closeDesglose(); });
       document.body.appendChild(dgPanel);
     }
-    dgPanel.innerHTML = panelHtml(info, d);
+    dgPanel.innerHTML = panelHtml(info, d, st.view);
     dgOpen = { id, coord };
     document.querySelectorAll('.excel-grid td.pv-dg-on').forEach(x => x.classList.remove('pv-dg-on'));
     if (td) td.classList.add('pv-dg-on');
