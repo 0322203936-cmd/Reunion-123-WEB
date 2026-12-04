@@ -431,12 +431,13 @@
   function computeGrid(p, cut) {
     const { fields, records } = readSource(p);
     let data = records.filter(r => passesFilters(p, r, cut));
-    // Reunion view: only ONE inventory, the one this computer picked (Inventario or Inventario Viernes, top bar):
-    // both are taken as today's stock, so together they would count twice
+    // Reunion view: only ONE inventory (both are taken as today's stock, together they would count twice). The
+    // Distribuidor filter lets pick only one of them; with both in (e.g. (Todas)) Inventario counts, not Viernes
     if (REUNION_PIVOTS.has(p.id)) {
-      const inv = probandoInv();
-      data = data.filter(rec => !String(rec.STATUS ?? '').trim().toLowerCase().startsWith('inventario')
-        || String(rec.Distribuidor ?? '').trim().toUpperCase() === inv);
+      const distOf = rec => String(rec.Distribuidor ?? '').trim().toUpperCase();
+      if (data.some(rec => distOf(rec) === 'INVENTARIO') && data.some(rec => distOf(rec) === 'INVENTARIO VIERNES')) {
+        data = data.filter(rec => distOf(rec) !== 'INVENTARIO VIERNES');
+      }
     }
     // Reunion view: the inventory is today's stock, so its rows count on TODAY (week and day), not on the day it
     // was counted (else Corte Diario still showed that past day's column, empty). Copies: the source stays as is.
@@ -1712,9 +1713,20 @@
       const all = itemMenu.querySelector('[data-all]');
       const visibleBoxes = () => boxes().filter(b => b.closest('.af-item')?.style.display !== 'none');
       const sync = () => { all.checked = boxes().every(b => b.checked); all.indeterminate = !all.checked && boxes().some(b => b.checked); };
+      // Probando, Distribuidor: INVENTARIO and INVENTARIO VIERNES can't both be checked (they would count twice):
+      // checking one unchecks the other; (Seleccionar todo) and a list with both keep INVENTARIO
+      const invPair = REUNION_PIVOTS.has(p.id) && field === 'Distribuidor';
+      const invBox = name => boxes().find(b => String(items[Number(b.dataset.i)] ?? '').trim().toUpperCase() === name);
+      const oneInv = changed => {
+        if (!invPair) return;
+        const inv = invBox('INVENTARIO'), vie = invBox('INVENTARIO VIERNES');
+        if (!inv || !vie || !inv.checked || !vie.checked) return;
+        (changed === vie ? inv : vie).checked = false;
+      };
+      oneInv(null);
       sync();
-      all.addEventListener('change', () => { boxes().forEach(b => { if (b.closest('.af-item').style.display !== 'none') b.checked = all.checked; }); sync(); });
-      itemMenu.querySelector('.af-list').addEventListener('change', ev => { if (!ev.target.matches('[data-all]')) sync(); });
+      all.addEventListener('change', () => { boxes().forEach(b => { if (b.closest('.af-item').style.display !== 'none') b.checked = all.checked; }); oneInv(null); sync(); });
+      itemMenu.querySelector('.af-list').addEventListener('change', ev => { if (!ev.target.matches('[data-all]')) { oneInv(ev.target); sync(); } });
       itemMenu.querySelector('.af-search').addEventListener('input', ev => {
         const q = ev.target.value.trim().toLowerCase();
         itemMenu.querySelectorAll('.af-item:not(.af-all)').forEach(el => { el.style.display = !q || el.dataset.text.includes(q) ? '' : 'none'; });
@@ -1980,17 +1992,6 @@
     }
   }, 700);
 
-  // Probando: which inventory it uses, Inventario (default) or Inventario Viernes; this computer only (top bar, app.js)
-  const PROBANDO_INV_KEY = 'reunion123_probando_inv';
-  function probandoInv() {
-    try { return localStorage.getItem(PROBANDO_INV_KEY) === 'INVENTARIO VIERNES' ? 'INVENTARIO VIERNES' : 'INVENTARIO'; } catch (e) { return 'INVENTARIO'; }
-  }
-  function setProbandoInv(sheetName, inv) {
-    try { localStorage.setItem(PROBANDO_INV_KEY, inv === 'INVENTARIO VIERNES' ? inv : 'INVENTARIO'); } catch (e) { /* this visit only */ }
-    const p = pivots().find(x => REUNION_PIVOTS.has(x.id) && x.sheet === sheetName);
-    if (p) { dropSourceCache(); redrawMine(p); }
-  }
-
   // Probando: "↺ Restablecer vista" (top bar, app.js) — this computer's view back to the start: every Distribuidor,
   // every flower (no unchecked items), all closed. Only this computer; nothing of the book changes
   function resetView(sheetName) {
@@ -2006,5 +2007,5 @@
     App().toast('Vista restablecida');
   }
 
-  window.MauriPivot = { probandoInv, setProbandoInv, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
+  window.MauriPivot = { resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();

@@ -1623,25 +1623,10 @@
     return (workbook.sheetOrder || Object.keys(workbook.sheets)).filter(n => workbook.sheets[n] && !workbook.sheets[n].hidden);
   }
 
-  // Probando: Inventario | Inv. Viernes (top bar): only one inventory counts (pivot.js probandoInv)
-  function updateProbandoInv() {
-    const box = document.getElementById('probandoInv');
-    if (!box) return;
-    box.hidden = !(WB_KEY === 'rvp' && activeSheet === 'Probando');
-    const inv = window.MauriPivot && window.MauriPivot.probandoInv ? window.MauriPivot.probandoInv() : 'INVENTARIO';
-    box.querySelectorAll('[data-inv]').forEach(b => b.classList.toggle('active', b.dataset.inv === inv));
-  }
-  document.getElementById('probandoInv')?.addEventListener('click', e => {
-    const b = e.target.closest('[data-inv]');
-    if (!b || !window.MauriPivot) return;
-    window.MauriPivot.setProbandoInv(activeSheet, b.dataset.inv);
-    updateProbandoInv();
-  });
   function renderSheetTabs() {
     // "↺ Restablecer vista" (top bar) only on Probando (pivot.js resetView)
     const resetBtn = document.getElementById('btnResetPivot');
     if (resetBtn) resetBtn.hidden = !(WB_KEY === 'rvp' && activeSheet === 'Probando');
-    updateProbandoInv();
     const order = visibleSheets();
     const canDelete = order.length > 1;
     sheetTabsList.innerHTML = order
