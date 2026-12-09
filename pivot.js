@@ -2022,8 +2022,9 @@
 
   // Probando: "↺ Restablecer vista" (top bar, app.js) — this computer's view back to the start: every Distribuidor,
   // every flower (no unchecked items), all closed. Only this computer; nothing of the book changes
+  const RESET_PIVOTS = new Set(['pv_probando', 'pv_weeks_orders']); // also Weeks x FechaProduccion Orders
   function resetView(sheetName) {
-    const p = pivots().find(x => REUNION_PIVOTS.has(x.id) && x.sheet === sheetName);
+    const p = pivots().find(x => RESET_PIVOTS.has(x.id) && x.sheet === sheetName);
     if (!p) return;
     changePersonal(p, w => {
       w.filters = (p.filters || []).map(f => ({ field: f.field, selected: null }));

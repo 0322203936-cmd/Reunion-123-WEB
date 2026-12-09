@@ -1624,9 +1624,9 @@
   }
 
   function renderSheetTabs() {
-    // "↺ Restablecer vista" (top bar) only on Probando (pivot.js resetView)
+    // "↺ Restablecer vista" (top bar) only on Probando and Weeks x FechaProduccion Orders (pivot.js resetView)
     const resetBtn = document.getElementById('btnResetPivot');
-    if (resetBtn) resetBtn.hidden = !(WB_KEY === 'rvp' && activeSheet === 'Probando');
+    if (resetBtn) resetBtn.hidden = !(WB_KEY === 'rvp' && (activeSheet === 'Probando' || activeSheet === 'Weeks x FechaProduccion Orders'));
     const order = visibleSheets();
     const canDelete = order.length > 1;
     sheetTabsList.innerHTML = order
