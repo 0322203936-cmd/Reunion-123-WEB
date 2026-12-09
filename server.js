@@ -647,6 +647,23 @@ async function ensureProbandoPivot(rvp) {
   broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
 }
 
+// "Weeks x FechaProduccion Orders": the products (Flor 123, e.g. SILVER DOLLAR under EUCALYPTUS) under each flower,
+// closed at first. Once (prodV1): a page with an older copy that saves it back without them gets it again; a level
+// removed later on purpose stays removed (the flag stays)
+async function ensureOrdersProducts(rvp) {
+  const pivots = Array.isArray(rvp.pivots) ? rvp.pivots : [];
+  const current = pivots.find(p => p.id === 'pv_weeks_orders');
+  if (!current || current.prodV1) return;
+  const rows = (current.rows || []).filter(f => f !== 'Flor 123');
+  rows.splice(1, 0, 'Flor 123');
+  const fixed = { ...current, rows, collapseAll: { ...(current.collapseAll || {}), 'Flor 123': true }, prodV1: true };
+  delete fixed.area;
+  await patchWorkbook('rvp', { meta: { pivots: pivots.map(p => (p === current ? fixed : p)) }, sheets: {} });
+  console.log(' Weeks x FechaProduccion Orders: productos (Flor 123) debajo de cada flor');
+  const { workbookName, sheetOrder, tables } = rvp;
+  broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
+}
+
 // "Productos" (hidden): the product list of Probando, its flower and Min, to stop depending on the Reunion tab.
 // Created once, filled with what Probando uses today (AppendBuilder.productosSeed); never rewritten here, so
 // what is typed in it stays. Nothing else reads it yet.
@@ -835,6 +852,7 @@ async function syncAppend(reunion, cosecha) {
   await ensureProyReqSheet(rvp);
   await ensureGalleriaSheet(rvp);
   await ensureProbandoPivot(rvp);
+  await ensureOrdersProducts(rvp);
   await ensureProductosSheet(rvp, reunion, cosecha);
   await addNewProductos(rvp, reunion, cosecha);
   const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
