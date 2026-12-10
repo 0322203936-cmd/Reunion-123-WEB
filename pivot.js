@@ -36,6 +36,8 @@
   // (today: the inventory, as in Reunion), Cor = corte + compra, Bot = Cor / 100, Req = orders, Fal = Inv + Cor - Req.
   // The balance carries day after day from today on, across the weeks too (as Reunion).
   const REUNION_PIVOTS = new Set(['pv_probando']);
+  // only ONE inventory counts (INVENTARIO or INVENTARIO VIERNES; both are today's stock, together they count twice)
+  const ONE_INV_PIVOTS = new Set(['pv_probando', 'pv_weeks_orders']);
   const ORANGE = { bg: '#fcd5b4', color: '#974706' };
   // Desglose: clicking a number of a flower's row (first row field) opens a panel on the right with what makes
   // that week: Corte / Compra / Inventario by Flor 123 + Grado (when it has one), the requirement (FIRME / ESTIMADO, by
@@ -446,7 +448,7 @@
   function reunionRecords(p, data) {
     // Reunion view: only ONE inventory (both are taken as today's stock, together they would count twice). The
     // Distribuidor filter lets pick only one of them; with both in (e.g. (Todas)) Inventario counts, not Viernes
-    if (REUNION_PIVOTS.has(p.id)) {
+    if (ONE_INV_PIVOTS.has(p.id)) {
       const distOf = rec => String(rec.Distribuidor ?? '').trim().toUpperCase();
       if (data.some(rec => distOf(rec) === 'INVENTARIO') && data.some(rec => distOf(rec) === 'INVENTARIO VIERNES')) {
         data = data.filter(rec => distOf(rec) !== 'INVENTARIO VIERNES');
@@ -1766,9 +1768,9 @@
       const all = itemMenu.querySelector('[data-all]');
       const visibleBoxes = () => boxes().filter(b => b.closest('.af-item')?.style.display !== 'none');
       const sync = () => { all.checked = boxes().every(b => b.checked); all.indeterminate = !all.checked && boxes().some(b => b.checked); };
-      // Probando, Distribuidor: INVENTARIO and INVENTARIO VIERNES can't both be checked (they would count twice):
-      // checking one unchecks the other; (Seleccionar todo) and a list with both keep INVENTARIO
-      const invPair = REUNION_PIVOTS.has(p.id) && field === 'Distribuidor';
+      // Probando and Orders, Distribuidor: INVENTARIO and INVENTARIO VIERNES can't both be checked (they would count
+      // twice): checking one unchecks the other; (Seleccionar todo) and a list with both keep INVENTARIO
+      const invPair = ONE_INV_PIVOTS.has(p.id) && field === 'Distribuidor';
       const invBox = name => boxes().find(b => String(items[Number(b.dataset.i)] ?? '').trim().toUpperCase() === name);
       const oneInv = changed => {
         if (!invPair) return;
