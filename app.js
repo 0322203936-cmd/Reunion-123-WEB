@@ -3982,16 +3982,49 @@
     showToast(`Auto-fill applied (${indexToCol(minC)}${minR}:${indexToCol(maxC)}${maxR})`);
   }
 
+  // each sheet (of each book) keeps its own scroll and selected cell while the page is open:
+  // going back to a sheet returns where it was left; a sheet not visited yet starts at A1, at the top
+  const sheetViews = new Map(); // "book|sheet" -> { top, left, coord }
+  const lastSheetOf = new Map(); // book -> the sheet it was on when this page left it
+  const sheetViewKey = (key, name) => `${key}|${name}`;
+  function rememberSheetView() {
+    const vp = document.getElementById('spreadsheetViewport');
+    if (!vp || !workbook || !workbook.sheets[activeSheet]) return;
+    sheetViews.set(sheetViewKey(WB_KEY, activeSheet), { top: vp.scrollTop, left: vp.scrollLeft, coord: selectedCoord });
+    lastSheetOf.set(WB_KEY, activeSheet);
+  }
+  // back to a book left in this page: the sheet it was on, where it was
+  function returnToBookView() {
+    const back = lastSheetOf.get(WB_KEY);
+    const sh = back && workbook.sheets[back];
+    if (sh && !sh.hidden && back !== activeSheet && !progressiveSheets.has(progressiveSheetId(WB_KEY, back))) {
+      activeSheet = back;
+      renderSheetTabs();
+      renderSheet();
+      sheetTabsList.querySelector('.sheet-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    restoreSheetView();
+  }
+  function restoreSheetView() {
+    const vp = document.getElementById('spreadsheetViewport');
+    const saved = sheetViews.get(sheetViewKey(WB_KEY, activeSheet));
+    selectCell(saved && parseCoord(saved.coord) ? saved.coord : 'A1', false, false);
+    if (!vp) return;
+    vp.scrollTop = saved ? saved.top : 0;
+    vp.scrollLeft = saved ? saved.left : 0;
+  }
+
   function switchSheet(sheetName) {
     if (!workbook.sheets[sheetName]) return;
     if (progressiveSheets.has(progressiveSheetId(WB_KEY, sheetName))) {
       showToast('Espera unos segundos: esta hoja todavía se está cargando', true);
       return;
     }
+    if (sheetName !== activeSheet) rememberSheetView();
     activeSheet = sheetName;
     renderSheetTabs();
     renderSheet();
-    selectCell('A1', false);
+    restoreSheetView();
     sheetTabsList.querySelector('.sheet-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
@@ -4002,6 +4035,7 @@
 
     workspaceSwitchPromise = (async () => {
       const previousKey = WB_KEY;
+      rememberSheetView(); // where the book being left was, to come back to it
       await flushPendingSave();
       // the book being left keeps its engine and is followed in the background from now on
       if (workbook && engine) workbookEngineCache.set(previousKey, engine);
@@ -4041,6 +4075,7 @@
       setStale(false);
       editsWhileStale.clear();
       activateWorkbook(nextWorkbook, key);
+      returnToBookView();
       updateUndoRedoButtons();
       if (updateHistory) history.pushState({ wb: key }, '', `/?wb=${key}`);
       // followed without gaps since it was left: already up to date, nothing to download
