@@ -254,7 +254,10 @@
   //   unchecked in the filter menus and +/-. The book keeps the shared definition (what the other
   //   computers see); this page draws its own view over it (localView), nothing of it is saved.
   const PERSONAL_KEY = 'reunion123_pivot_personal';
-  const PERSONAL_PROPS = ['filters', 'hidden', 'collapsed', 'expanded'];
+  const PERSONAL_PROPS = ['filters', 'hidden', 'collapsed', 'expanded', 'layout'];
+  // pivots whose field layout (Campos: rows, columns, values, filter fields) is also this computer's own: moving a field
+  // there no longer moves the table of the other computers; "Restablecer vista" goes back to the book's layout
+  const LAYOUT_PERSONAL = new Set(['pv_weeks_orders']);
   function personals() { try { return JSON.parse(localStorage.getItem(PERSONAL_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function personalOf(p) {
     const own = personals()[corteId(p)] || null;
@@ -280,8 +283,17 @@
     if (!own) return p;
     const out = { ...p };
     for (const k of ['hidden', 'collapsed', 'expanded']) if (own[k] !== undefined) out[k] = own[k];
-    // page filters: the fields are the book's (shared layout), the choice is this computer's
-    if (own.filters) out.filters = (p.filters || []).map(f => { const m = own.filters.find(x => x.field === f.field); return m ? { ...f, selected: m.selected } : f; });
+    // this computer's own field layout (LAYOUT_PERSONAL)
+    const lay = LAYOUT_PERSONAL.has(p.id) && own.layout;
+    if (lay) {
+      out.layout = lay;
+      out.rows = [...(lay.rows || [])];
+      out.cols = [...(lay.cols || [])];
+      out.values = JSON.parse(JSON.stringify(lay.values || []));
+      out.filters = (lay.filters || []).map(field => (p.filters || []).find(f => f.field === field) || { field, selected: null });
+    }
+    // page filters: the fields are the book's (shared layout) or this computer's, the choice is this computer's
+    if (own.filters) out.filters = (out.filters || []).map(f => { const m = own.filters.find(x => x.field === f.field); return m ? { ...f, selected: m.selected } : f; });
     return out;
   }
   // change this computer's view: fn gets a working copy of its filters / hidden items / +/-
@@ -1228,7 +1240,8 @@
       });
     }
     panelPivotId = p.id;
-    const used = new Set([...p.rows, ...p.cols, ...p.values.map(v => v.field), ...p.filters.map(f => f.field)]);
+    const lay = mineOf(p); // the field layout this computer sees (its own on LAYOUT_PERSONAL pivots)
+    const used = new Set([...lay.rows, ...lay.cols, ...lay.values.map(v => v.field), ...lay.filters.map(f => f.field)]);
     const chip = (zone, field, label, extra = '') => `
       <div class="pv-chip" draggable="true" data-zone="${zone}" data-field="${escapeHtml(field)}">
         <span>${escapeHtml(label)}</span>
@@ -1260,10 +1273,10 @@
         ${fields.map(f => `<label class="pv-field" draggable="true" data-field="${escapeHtml(f)}"><input type="checkbox" ${used.has(f) ? 'checked' : ''} data-toggle="${escapeHtml(f)}" /> ${escapeHtml(f)}</label>`).join('')}
       </div>
       <div class="pv-zones">
-        ${zoneHtml('filters', 'Filtros', p.filters.map(f => chip('filters', f.field, f.field, filterBtn('filters', f.field))).join(''))}
-        ${zoneHtml('cols', 'Columnas', p.cols.map(f => chip('cols', f, f === VALUES ? `Σ ${T.values}` : f, f === VALUES ? '' : filterBtn('cols', f))).join(''))}
-        ${zoneHtml('rows', 'Filas', p.rows.map(f => chip('rows', f, f === VALUES ? `Σ ${T.values}` : f, f === VALUES ? '' : filterBtn('rows', f))).join(''))}
-        ${zoneHtml('values', 'Valores', p.values.map(v => chip('values', v.field, v.name, aggSelect(v))).join(''))}
+        ${zoneHtml('filters', 'Filtros', lay.filters.map(f => chip('filters', f.field, f.field, filterBtn('filters', f.field))).join(''))}
+        ${zoneHtml('cols', 'Columnas', lay.cols.map(f => chip('cols', f, f === VALUES ? `Σ ${T.values}` : f, f === VALUES ? '' : filterBtn('cols', f))).join(''))}
+        ${zoneHtml('rows', 'Filas', lay.rows.map(f => chip('rows', f, f === VALUES ? `Σ ${T.values}` : f, f === VALUES ? '' : filterBtn('rows', f))).join(''))}
+        ${zoneHtml('values', 'Valores', lay.values.map(v => chip('values', v.field, v.name, aggSelect(v))).join(''))}
       </div>
       <footer class="pv-panel-foot">
         <button type="button" class="pv-btn" data-delete>Eliminar tabla</button>
@@ -1336,6 +1349,16 @@
   function change(fn) {
     const p = currentPivot();
     if (!p) return;
+    if (LAYOUT_PERSONAL.has(p.id)) {
+      // only this computer: the change works on a copy of its layout; the book's pivot is not touched
+      const v = mineOf(p);
+      const w = { ...p, rows: [...v.rows], cols: [...v.cols], values: JSON.parse(JSON.stringify(v.values)), filters: JSON.parse(JSON.stringify(v.filters)) };
+      fn(w);
+      changePersonal(p, pw => { pw.layout = { rows: w.rows, cols: w.cols, values: w.values, filters: w.filters.map(f => f.field) }; });
+      redrawMine(p);
+      openPanel(p);
+      return;
+    }
     App().pushUndo([p.sheet]);
     fn(p);
     commit(p);
@@ -1639,7 +1662,8 @@
       // page filter button: the field is the one written in the cell to its left
       const pc = parseCoord(fbtn.dataset.coord);
       const label = pc && ((wb().sheets[p.sheet].cells[`${indexToCol(pc.col - 1)}${pc.row}`] || {}).v);
-      const f = p0.filters.find(x => x.field === label) || p0.filters[0];
+      const pf = mineOf(p0).filters; // this computer's filter fields (LAYOUT_PERSONAL)
+      const f = pf.find(x => x.field === label) || pf[0];
       if (f) openFieldMenu(fbtn, p0, 'filters', f.field);
       return;
     }
@@ -1681,17 +1705,18 @@
     const sheetName = App().getActiveSheet();
     const coord = cell.dataset.coord;
     for (const p of pivots()) {
-      if (p.sheet !== sheetName || !p.filters?.length) continue;
+      const pf = p.sheet === sheetName ? viewOf(p).filters : null; // this computer's filter fields
+      if (!pf?.length) continue;
       const anchor = viewOf(p).anchor ? parseCoord(viewOf(p).anchor) : null;
       const loc = viewOf(p).location ? parseRange(viewOf(p).location) : null;
       if (!anchor && !loc) continue;
-      const top = anchor ? anchor.row : loc.r1 - p.filters.length - 1;
+      const top = anchor ? anchor.row : loc.r1 - pf.length - 1;
       const left = anchor ? anchor.col : loc.c1;
-      const index = p.filters.findIndex((f, i) => coord === `${indexToCol(left + 1)}${top + i}`);
+      const index = pf.findIndex((f, i) => coord === `${indexToCol(left + 1)}${top + i}`);
       if (index < 0) continue;
       e.preventDefault();
       e.stopPropagation();
-      openFieldMenu(cell, p, 'filters', p.filters[index].field);
+      openFieldMenu(cell, p, 'filters', pf[index].field);
       return;
     }
   }, true);
@@ -1699,7 +1724,8 @@
   // Excel-like filter menu of "Etiquetas de fila / columna" (and of page filters): pick the field, sort, check items
   function openFieldMenu(anchor, p, axis, onlyField) {
     closeItemFilter();
-    const axisFields = axis === 'rows' ? p.rows.filter(f => f !== VALUES) : axis === 'cols' ? p.cols.filter(f => f !== VALUES) : [onlyField];
+    const lay = mineOf(p); // this computer's layout (LAYOUT_PERSONAL)
+    const axisFields = axis === 'rows' ? lay.rows.filter(f => f !== VALUES) : axis === 'cols' ? lay.cols.filter(f => f !== VALUES) : [onlyField];
     if (!axisFields.length) return;
     let field = onlyField || p._menuField && axisFields.includes(p._menuField) && p._menuField || axisFields[0];
     let records;
@@ -2038,8 +2064,10 @@
       w.hidden = {};
       w.collapsed = {};
       w.expanded = {};
+      w.layout = null; // fields back to the book's layout
     });
     redrawMine(p);
+    if (panel && panelPivotId === p.id) openPanel(p);
     App().toast('Vista restablecida');
   }
 

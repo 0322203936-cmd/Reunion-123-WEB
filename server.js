@@ -647,6 +647,20 @@ async function ensureProbandoPivot(rvp) {
   broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
 }
 
+// "Weeks x FechaProduccion Orders": its fields are now moved per computer (pivot.js LAYOUT_PERSONAL). The book's
+// layout is put back once (layoutV1) to how it was before a computer moved it for everyone: Flor General > Cust Name >
+// Flor Color > Descripcion > No.; that is what "Restablecer vista" goes back to
+async function ensureOrdersLayout(rvp) {
+  const pivots = Array.isArray(rvp.pivots) ? rvp.pivots : [];
+  const current = pivots.find(p => p.id === 'pv_weeks_orders');
+  if (!current || current.layoutV1) return;
+  const fixed = { ...current, rows: ['Flor General (Formula)', 'Cust Name', 'Flor Color', 'Descripcion', 'No.'], layoutV1: true };
+  await patchWorkbook('rvp', { meta: { pivots: pivots.map(p => (p === current ? fixed : p)) }, sheets: {} });
+  console.log(' Weeks x FechaProduccion Orders: campos como antes (Flor General > Cust Name > Flor Color > Descripcion > No.)');
+  const { workbookName, sheetOrder, tables } = rvp;
+  broadcastBook('rvp', 'live', { deltas: {}, sheets: [], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
+}
+
 // "Productos" (hidden): the product list of Probando, its flower and Min, to stop depending on the Reunion tab.
 // Created once, filled with what Probando uses today (AppendBuilder.productosSeed); never rewritten here, so
 // what is typed in it stays. Nothing else reads it yet.
@@ -835,6 +849,7 @@ async function syncAppend(reunion, cosecha) {
   await ensureProyReqSheet(rvp);
   await ensureGalleriaSheet(rvp);
   await ensureProbandoPivot(rvp);
+  await ensureOrdersLayout(rvp);
   await ensureProductosSheet(rvp, reunion, cosecha);
   await addNewProductos(rvp, reunion, cosecha);
   const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
