@@ -254,7 +254,7 @@
   //   unchecked in the filter menus and +/-. The book keeps the shared definition (what the other
   //   computers see); this page draws its own view over it (localView), nothing of it is saved.
   const PERSONAL_KEY = 'reunion123_pivot_personal';
-  const PERSONAL_PROPS = ['filters', 'hidden', 'collapsed', 'expanded', 'layout'];
+  const PERSONAL_PROPS = ['filters', 'hidden', 'collapsed', 'expanded', 'fieldLayout'];
   // pivots whose field layout (Campos: rows, columns, values, filter fields) is also this computer's own: moving a field
   // there no longer moves the table of the other computers; "Restablecer vista" goes back to the book's layout
   const LAYOUT_PERSONAL = new Set(['pv_weeks_orders']);
@@ -284,9 +284,10 @@
     const out = { ...p };
     for (const k of ['hidden', 'collapsed', 'expanded']) if (own[k] !== undefined) out[k] = own[k];
     // this computer's own field layout (LAYOUT_PERSONAL)
-    const lay = LAYOUT_PERSONAL.has(p.id) && own.layout;
-    if (lay) {
-      out.layout = lay;
+    // (fieldLayout, not "layout": that one is the pivot's compact / tabular form)
+    const lay = LAYOUT_PERSONAL.has(p.id) && own.fieldLayout;
+    if (lay && typeof lay === 'object' && Array.isArray(lay.rows) && Array.isArray(lay.cols) && Array.isArray(lay.values)) {
+      out.fieldLayout = lay;
       out.rows = [...(lay.rows || [])];
       out.cols = [...(lay.cols || [])];
       out.values = JSON.parse(JSON.stringify(lay.values || []));
@@ -1354,7 +1355,7 @@
       const v = mineOf(p);
       const w = { ...p, rows: [...v.rows], cols: [...v.cols], values: JSON.parse(JSON.stringify(v.values)), filters: JSON.parse(JSON.stringify(v.filters)) };
       fn(w);
-      changePersonal(p, pw => { pw.layout = { rows: w.rows, cols: w.cols, values: w.values, filters: w.filters.map(f => f.field) }; });
+      changePersonal(p, pw => { pw.fieldLayout = { rows: w.rows, cols: w.cols, values: w.values, filters: w.filters.map(f => f.field) }; });
       redrawMine(p);
       openPanel(p);
       return;
@@ -2064,7 +2065,7 @@
       w.hidden = {};
       w.collapsed = {};
       w.expanded = {};
-      w.layout = null; // fields back to the book's layout
+      w.fieldLayout = null; // fields back to the book's layout
     });
     redrawMine(p);
     if (panel && panelPivotId === p.id) openPanel(p);
