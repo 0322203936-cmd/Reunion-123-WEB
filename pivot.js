@@ -990,6 +990,13 @@
       // so a removed page filter can never remain visible above the table.
       for (let c = clearArea.c1; c <= clearArea.c2; c++) delete sheet.cells[`${indexToCol(c)}${r}`];
     }
+    // every cell a pivot writes carries its id (pv). When two computers draw it at the same time with a
+    // different size, the last save can keep the smaller area and the other one's extra rows stayed below the
+    // table forever (an old "Total general" under the table): they still carry the id, so they go away here
+    for (const coord of Object.keys(sheet.cells)) {
+      const old = sheet.cells[coord];
+      if (old && old.pv === p.id) delete sheet.cells[coord];
+    }
     let maxC = 0;
     p.toggles = {};
     // the last output written is the one on screen (shared, then this computer's own view)
@@ -1013,7 +1020,7 @@
         // (orange when the remanente of the previous week covers it, see CARRY_PIVOTS)
         if (typeof cell.v === 'number' && cell.v < 0) entry.s = { ...(entry.s || {}), ...(cell.orange ? ORANGE : { bg: '#ffc7ce', color: '#9c0006' }) };
         else if (cell.green && typeof cell.v === 'number' && cell.v > 0) entry.s = { ...(entry.s || {}), bg: '#c6efce', color: '#006100' };
-        if (Object.keys(entry).length) sheet.cells[coord] = entry;
+        if (Object.keys(entry).length) { entry.pv = p.id; sheet.cells[coord] = entry; }
       });
     });
     const bottom = top + Math.max(grid.length, 1) - 1;

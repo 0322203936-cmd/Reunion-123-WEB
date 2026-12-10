@@ -3248,6 +3248,7 @@
     const destCoord = `${indexToCol(destC)}${destR}`;
     if (!src) { delete sheet.cells[destCoord]; return; }
     const copy = JSON.parse(JSON.stringify(src));
+    delete copy.pv; // copied from a pivot table: now the user's own cell
     if (copy.f) {
       copy.f = shiftFormula(copy.f, destR - srcR, destC - srcC);
       copy.v = '';
@@ -3278,7 +3279,9 @@
       const rowText = [];
       for (const c of cols) {
         const cellObj = sheet.cells[`${indexToCol(c)}${r}`];
-        rowCells.push(cellObj ? JSON.parse(JSON.stringify(cellObj)) : null);
+        const copied = cellObj ? JSON.parse(JSON.stringify(cellObj)) : null;
+        if (copied) delete copied.pv; // pasted from a pivot table: now the user's own cell
+        rowCells.push(copied);
         rowText.push(cellDisplayText(cellObj));
       }
       grid.push(rowCells);
