@@ -5,6 +5,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { Pool } = require('pg');
 const { runActualizarData } = require('./actualizar_data');
+const { fetchReportFromGitHub } = require('./posco_github');
 const { runActualizarInventario, runActualizarInventarioViernes, FRIDAY_SHEET_NAME } = require('./actualizar_inventario');
 const CosechaCor = require('./cosechaCor');
 const AppendBuilder = require('./appendBuilder');
@@ -42,6 +43,10 @@ const DATABASE_SSL = /@(localhost|127\.0\.0\.1)[:/]/.test(DATABASE_URL || '') ? 
 const GITHUB_ACTIONS_TOKEN = String(process.env.GITHUB_ACTIONS_TOKEN || '').trim();
 const GITHUB_REPOSITORY = String(process.env.GITHUB_REPOSITORY || '0322203936-cmd/Reunion-123-WEB').trim();
 const REUNION_SYNC_TOKEN = String(process.env.REUNION_SYNC_TOKEN || '').trim();
+// Actualizar Data downloads the POSCO Excel through GitHub Actions (posco_github.js) when both are in .env;
+// without them it opens POSCO from this PC as before
+const POSCO_GITHUB_TOKEN = String(process.env.POSCO_GITHUB_TOKEN || '').trim();
+const POSCO_FILE_KEY = String(process.env.POSCO_FILE_KEY || '').trim();
 // password asked by the buttons Actualizar Inventario / Actualizar Inventario Viernes (one for both), so they
 // are not run by mistake. It lives only in .env (INVENTARIO_PASSWORD=...); empty = the page only asks to confirm
 const INVENTARIO_PASSWORD = String(process.env.INVENTARIO_PASSWORD || '').trim();
@@ -882,7 +887,12 @@ async function latestReunion() {
 async function runActualizarDataInBackground() {
   try {
     console.log(' Iniciando Actualizar Data local: POSCO -> PegarData...');
-    const result = await runActualizarData(await latestReunion(), { commit: wb => saveWholeWorkbook('reunion', wb) });
+    const viaGitHub = POSCO_GITHUB_TOKEN && POSCO_FILE_KEY;
+    const download = viaGitHub
+      ? () => fetchReportFromGitHub({ token: POSCO_GITHUB_TOKEN, repo: GITHUB_REPOSITORY, secret: POSCO_FILE_KEY })
+      : undefined;
+    // the book is taken only after the download (latestReunion), so the GitHub wait keeps nothing old
+    const result = await runActualizarData(await latestReunion(), { commit: wb => saveWholeWorkbook('reunion', wb), download });
     scheduleCorSync();
     actualizarDataState.status = 'succeeded';
     actualizarDataState.finishedAt = new Date().toISOString();

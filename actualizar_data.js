@@ -407,8 +407,9 @@ function applyToWorkbook(workbook, rows) {
 // workbook: the book, or a function that gives the book as it is right now. With the function and
 // commit, the copy is taken only once the report is downloaded and commit (the save) starts right
 // after, with nothing in between: what other buttons or pages saved during the download is kept
-async function runActualizarData(workbook, { commit } = {}) {
-  const report = await downloadPoscoReport();
+// download: where the report comes from (default: this PC opens POSCO; GitHub Actions can bring it, see posco_github.js)
+async function runActualizarData(workbook, { commit, download = downloadPoscoReport } = {}) {
+  const report = await download();
   try {
     const rows = formatReport(report.path);
     const updatedWorkbook = clone(typeof workbook === 'function' ? workbook() : workbook);
@@ -420,4 +421,4 @@ async function runActualizarData(workbook, { commit } = {}) {
   }
 }
 
-module.exports = { runActualizarData, formatReport, applyToWorkbook };
+module.exports = { runActualizarData, formatReport, applyToWorkbook, downloadPoscoReport };

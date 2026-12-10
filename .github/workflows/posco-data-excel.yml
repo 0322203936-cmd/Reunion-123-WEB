@@ -1,0 +1,44 @@
+name: Actualizar Data (Excel POSCO)
+# Started by the Reunion server (posco_github.js) when this PC's internet is too slow for POSCO.
+# Only downloads the report and leaves it ENCRYPTED: the repo is public, nothing readable is uploaded.
+run-name: Actualizar Data ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Id que pone el servidor de Reunion para encontrar esta corrida
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSCO_USER: ${{ secrets.POSCO_USER }}
+      POSCO_PASSWORD: ${{ secrets.POSCO_PASSWORD }}
+      POSCO_FILE_KEY: ${{ secrets.POSCO_FILE_KEY }}
+      POSCO_HEADLESS: 'true'
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Bajar Excel de POSCO y cifrarlo
+        run: node posco_github.js download out
+      - name: Dejar el Excel cifrado
+        uses: actions/upload-artifact@v4
+        with:
+          name: posco-data
+          path: out/posco.enc
+          retention-days: 1
+          if-no-files-found: error
