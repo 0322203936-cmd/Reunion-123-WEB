@@ -1033,6 +1033,21 @@ html, body {
   border-left-color: #f59e0b;
 }
 
+/* errors of the POSCO buttons: stay until "Cerrar" */
+.excel-toast.sticky { border-left-color: #ef4444; max-width: 520px; }
+.excel-toast .toast-close {
+  margin-left: auto; flex: none; background: rgba(255, 255, 255, 0.12); color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 4px; padding: 3px 10px; font-size: 12px; cursor: pointer;
+}
+.excel-toast .toast-close:hover { background: rgba(255, 255, 255, 0.25); }
+
+/* last result next to each POSCO button (hover: rows, or the reason when it failed) */
+.top-util-btn.is-running { font-variant-numeric: tabular-nums; }
+.update-last {
+  font-size: 10.5px; color: rgba(255, 255, 255, 0.82); margin: 0 10px 0 5px; white-space: nowrap; cursor: default;
+}
+.update-last.update-failed { color: #ffd0d0; font-weight: 700; text-decoration: underline dotted; }
+
 .print-only {
   display: none;
 }

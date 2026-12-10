@@ -1266,6 +1266,76 @@
     await saving;
   }
 
+  // ---- last result of the POSCO buttons, always visible next to each one (the toast alone went by too fast)
+  const UPDATE_RUNNING_LABEL = {
+    btnActualizarData: 'Actualizando Data…',
+    btnActualizarInventario: 'Actualizando Inventario…',
+    btnActualizarInventarioViernes: 'Actualizando Inventario Viernes…'
+  };
+  const updateStartedAt = {};
+  let updateTicker = null;
+  function updateWhen(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const hora = d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true });
+    const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+    if (diff === 0) return `hoy ${hora}`;
+    if (diff === 1) return `ayer ${hora}`;
+    return `${d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })} ${hora}`;
+  }
+  function tickRunningButtons() {
+    let any = false;
+    for (const [id, started] of Object.entries(updateStartedAt)) {
+      const button = document.getElementById(id);
+      if (!button || !started) continue;
+      any = true;
+      const secs = Math.max(0, Math.floor((Date.now() - started) / 1000));
+      button.textContent = `${UPDATE_RUNNING_LABEL[id]} ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    }
+    if (!any) { clearInterval(updateTicker); updateTicker = null; }
+  }
+  // state: what the server says ({ status, startedAt, finishedAt, rows, error, lastSuccessAt, lastSuccessRows })
+  function showLastUpdate(buttonId, state, unit) {
+    const button = document.getElementById(buttonId);
+    if (!button || !state) return;
+    if (state.status === 'running') {
+      const started = Date.parse(state.startedAt || '') || updateStartedAt[buttonId] || Date.now();
+      updateStartedAt[buttonId] = Math.min(started, Date.now());
+      tickRunningButtons();
+      if (!updateTicker) updateTicker = setInterval(tickRunningButtons, 1000);
+      return;
+    }
+    delete updateStartedAt[buttonId];
+    if (!state.finishedAt) return; // a local hiccup ({status:'idle'}): keep what is shown
+    let label = document.getElementById(`${buttonId}Last`);
+    if (!label) {
+      label = document.createElement('span');
+      label.id = `${buttonId}Last`;
+      label.className = 'update-last no-print';
+      button.insertAdjacentElement('afterend', label);
+    }
+    const rows = n => (Number.isFinite(Number(n)) ? `${Number(n).toLocaleString('es-MX')} ${unit}` : '');
+    if (state.status === 'failed') {
+      label.classList.add('update-failed');
+      label.textContent = `Falló ${updateWhen(state.finishedAt)}`;
+      const good = state.lastSuccessAt ? `\nÚltima buena: ${updateWhen(state.lastSuccessAt)}${state.lastSuccessRows != null ? ` · ${rows(state.lastSuccessRows)}` : ''}` : '';
+      label.title = `Motivo: ${state.error || 'error desconocido'}${good}`;
+    } else {
+      label.classList.remove('update-failed');
+      label.textContent = `Última: ${updateWhen(state.finishedAt)}`;
+      label.title = `Última actualización: ${updateWhen(state.finishedAt)}${state.rows != null ? ` · ${rows(state.rows)}` : ''}`;
+    }
+  }
+  // someone else may run them from another computer: ask now and then so everyone sees the last result
+  setInterval(() => {
+    if (WB_KEY !== 'reunion' || document.hidden) return;
+    // a running one already asks every 2 s on its own
+    if (!updateStartedAt.btnActualizarData) pollActualizarData();
+    if (!updateStartedAt.btnActualizarInventario) pollActualizarInventario();
+    if (!updateStartedAt.btnActualizarInventarioViernes) pollInventarioViernes();
+  }, 60000);
+
   function setActualizarDataButtonState(state) {
     const button = document.getElementById('btnActualizarData');
     if (!button) return;
@@ -1274,6 +1344,7 @@
     button.classList.toggle('is-running', running);
     button.setAttribute('aria-busy', running ? 'true' : 'false');
     button.textContent = running ? 'Actualizando Data…' : 'Actualizar Data';
+    showLastUpdate('btnActualizarData', state, 'filas');
   }
 
   // the new data already arrived live (only the sheets that changed); this asks only for anything missing
@@ -1304,10 +1375,10 @@
       if (noticeId && noticeId !== lastNotice && state.status === 'succeeded') {
         await reloadWorkbookAfterActualizarData();
         localStorage.setItem(actualizarDataNoticeKey, noticeId);
-        showToast(`PegarData actualizada: ${state.rows} filas.`, false);
+        showToast(`PegarData actualizada: ${state.rows} filas.`, false, { ms: 12000 });
       } else if (noticeId && noticeId !== lastNotice && state.status === 'failed') {
         localStorage.setItem(actualizarDataNoticeKey, noticeId);
-        showToast(`Actualizar Data falló: ${state.error || 'error desconocido'}`, true);
+        showToast(`Actualizar Data falló: ${state.error || 'error desconocido'}`, true, { sticky: true });
       }
     } catch (error) {
       setActualizarDataButtonState({ status: 'idle' });
@@ -1334,7 +1405,7 @@
       await pollActualizarData();
     } catch (error) {
       setActualizarDataButtonState({ status: 'idle' });
-      showToast(`Actualizar Data falló: ${error.message}`, true);
+      showToast(`Actualizar Data falló: ${error.message}`, true, { sticky: true });
     }
   }
 
@@ -1346,6 +1417,7 @@
     button.classList.toggle('is-running', running);
     button.setAttribute('aria-busy', running ? 'true' : 'false');
     button.textContent = running ? 'Actualizando Inventario…' : 'Actualizar Inventario';
+    showLastUpdate('btnActualizarInventario', state, 'filas');
   }
 
   function reloadWorkbookAfterActualizarInventario() { return showUpdatedSheet('Inventario'); }
@@ -1371,10 +1443,10 @@
       if (noticeId && noticeId !== lastNotice && state.status === 'succeeded') {
         await reloadWorkbookAfterActualizarInventario();
         localStorage.setItem(actualizarInventarioNoticeKey, noticeId);
-        showToast(`Inventario actualizado: ${state.rows} filas.`, false);
+        showToast(`Inventario actualizado: ${state.rows} filas.`, false, { ms: 12000 });
       } else if (noticeId && noticeId !== lastNotice && state.status === 'failed') {
         localStorage.setItem(actualizarInventarioNoticeKey, noticeId);
-        showToast(`Actualizar Inventario falló: ${state.error || 'error desconocido'}`, true);
+        showToast(`Actualizar Inventario falló: ${state.error || 'error desconocido'}`, true, { sticky: true });
       }
     } catch (error) {
       setActualizarInventarioButtonState({ status: 'idle' });
@@ -1438,7 +1510,7 @@
       await pollActualizarInventario();
     } catch (error) {
       setActualizarInventarioButtonState({ status: 'idle' });
-      showToast(`Actualizar Inventario falló: ${error.message}`, true);
+      showToast(`Actualizar Inventario falló: ${error.message}`, true, { sticky: true });
     }
   }
 
@@ -1453,6 +1525,7 @@
     button.disabled = running;
     button.classList.toggle('is-running', running);
     button.textContent = running ? 'Actualizando Inventario Viernes…' : 'Actualizar Inventario Viernes';
+    showLastUpdate('btnActualizarInventarioViernes', state, 'filas');
   }
   async function pollInventarioViernes() {
     clearTimeout(inventarioViernesPollTimer);
@@ -1465,8 +1538,8 @@
       const noticeId = state.finishedAt || '';
       if (!noticeId || noticeId === (localStorage.getItem(inventarioViernesNoticeKey) || '')) return;
       localStorage.setItem(inventarioViernesNoticeKey, noticeId);
-      if (state.status === 'succeeded') showToast(`Inventario Viernes actualizado: ${state.rows} filas (va al Append de Requerimiento Vs Proyeccion).`);
-      else if (state.status === 'failed') showToast(`Actualizar Inventario Viernes falló: ${state.error || 'error desconocido'}`, true);
+      if (state.status === 'succeeded') showToast(`Inventario Viernes actualizado: ${state.rows} filas (va al Append de Requerimiento Vs Proyeccion).`, false, { ms: 12000 });
+      else if (state.status === 'failed') showToast(`Actualizar Inventario Viernes falló: ${state.error || 'error desconocido'}`, true, { sticky: true });
     } catch (error) {
       setInventarioViernesButtonState({ status: 'idle' });
       showToast(`No se pudo consultar Actualizar Inventario Viernes: ${error.message}`, true);
@@ -1488,7 +1561,7 @@
       await pollInventarioViernes();
     } catch (error) {
       setInventarioViernesButtonState({ status: 'idle' });
-      showToast(`Actualizar Inventario Viernes falló: ${error.message}`, true);
+      showToast(`Actualizar Inventario Viernes falló: ${error.message}`, true, { sticky: true });
     }
   }
 
@@ -4272,15 +4345,24 @@
     document.getElementById('metricSum').textContent = `Sum: ${numericSum.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
   }
 
-  function showToast(msg, isWarn = false) {
+  // opts.sticky: stays until "Cerrar" is clicked (errors of the POSCO buttons); opts.ms: how long it stays
+  function showToast(msg, isWarn = false, opts = {}) {
     const container = document.getElementById('toastContainer');
     const el = document.createElement('div');
-    el.className = `excel-toast${isWarn ? ' warn' : ''}`;
+    el.className = `excel-toast${isWarn ? ' warn' : ''}${opts.sticky ? ' sticky' : ''}`;
     el.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+    if (opts.sticky) {
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'toast-close';
+      close.textContent = 'Cerrar';
+      close.addEventListener('click', () => el.remove());
+      el.appendChild(close);
+    }
     container.appendChild(el);
-    setTimeout(() => {
+    if (!opts.sticky) setTimeout(() => {
       if (el.parentNode) el.remove();
-    }, 3800);
+    }, opts.ms || 3800);
   }
 
   function exportActiveSheetCsv() {

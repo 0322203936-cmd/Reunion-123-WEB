@@ -303,6 +303,25 @@ function publicActualizarInventarioViernesState() {
   return { ...actualizarInventarioViernesState, ok: actualizarInventarioViernesState.status === 'succeeded', passwordRequired: !!INVENTARIO_PASSWORD };
 }
 
+// the last result of each POSCO button is kept in a file, so after a restart the page still says when
+// it last ran and how it went (before, a restart left them as if they had never run)
+const UPDATES_FILE = path.join(DATA_DIR, 'ultimas_actualizaciones.json');
+const UPDATE_STATES = { data: actualizarDataState, inventario: actualizarInventarioState, viernes: actualizarInventarioViernesState };
+try {
+  const saved = JSON.parse(fs.readFileSync(UPDATES_FILE, 'utf8'));
+  for (const [key, state] of Object.entries(UPDATE_STATES)) {
+    const last = saved[key];
+    if (last && last.finishedAt && last.status !== 'running') Object.assign(state, last);
+  }
+} catch { /* first time: no file yet */ }
+// called when a run ends: the time of the last good one is kept even if this one failed
+function rememberUpdate(state) {
+  if (state.status === 'succeeded') { state.lastSuccessAt = state.finishedAt; state.lastSuccessRows = state.rows; }
+  const out = {};
+  for (const [key, st] of Object.entries(UPDATE_STATES)) if (st.status !== 'running') out[key] = st;
+  fs.promises.writeFile(UPDATES_FILE, JSON.stringify(out, null, 2)).catch(error => console.error(' No se guardo ultimas_actualizaciones.json:', error.message));
+}
+
 function resetWorkbookCache(key) {
   logChange(key, { full: true });
   delete caches[key];
@@ -912,6 +931,7 @@ async function runActualizarDataInBackground() {
     console.error(' Actualizar Data falló:', error);
   } finally {
     actualizarDataRunning = false;
+    rememberUpdate(actualizarDataState);
   }
 }
 
@@ -934,6 +954,7 @@ async function runActualizarInventarioViernesInBackground() {
     console.error(' Actualizar Inventario Viernes falló:', error);
   } finally {
     actualizarInventarioViernesRunning = false;
+    rememberUpdate(state);
   }
 }
 
@@ -961,6 +982,7 @@ async function runActualizarInventarioInBackground() {
     console.error(' Actualizar Inventario falló:', error);
   } finally {
     actualizarInventarioRunning = false;
+    rememberUpdate(actualizarInventarioState);
   }
 }
 
