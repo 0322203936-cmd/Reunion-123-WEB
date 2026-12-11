@@ -9,6 +9,7 @@ const { fetchReportFromGitHub } = require('./posco_github');
 const { runActualizarInventario, runActualizarInventarioViernes, FRIDAY_SHEET_NAME } = require('./actualizar_inventario');
 const CosechaCor = require('./cosechaCor');
 const AppendBuilder = require('./appendBuilder');
+const Presupuesto = require('./presupuesto');
 const NeonStore = require('./neonStore');
 const SheetDelta = require('./sheetDelta');
 const ReunionRows = require('./reunionRows');
@@ -868,6 +869,57 @@ function indexToColServer(n) { let s = ''; while (n) { const r = (n - 1) % 26; s
 
 // Requerimiento Vs Proyeccion: sheet "Append" rebuilt from PegarData + Plan de cosecha
 let appendSig = null;
+// ---- PRESUPUESTO (presupuesto.js): their SharePoint Excel, sheet PPTO, only read. It fills the weeks a flower has
+// no CORTE (appendBuilder.presupuestoRows). Checked every 15 minutes; downloaded only when the file changed.
+// "Homologacion PPTO" (hidden, in Requerimiento Vs Proyeccion): PPTO name -> Reunion flower, typed by them
+// (blank flower = not used). Created once with their list; never rewritten here, so what they type stays.
+const HOMOLOG_SHEET = 'Homologacion PPTO';
+const HOMOLOG_SEED = [["ASTER", "ASTER"], ["ASTER Optimo", "ASTER SENCILLO"], ["MATRICARIA DSY", "MATRICARIA"], ["MATRICARIA SNO", "MATRICARIA"], ["MATRICARIATETRA", "MATRICARIA"], ["MATRICARIA YBT", "MATRICARIA"], ["T.C.  LIMONIUM", "LIMONIUM"], ["T.C.  STATICE", "STATICE"], ["SUNFLOWER DRK RO", "SUNFLOWER BLACK EYE"], ["SUNFLOWER DRK", "SUNFLOWER BLACK EYE"], ["SUNFLOWER MINI DRK", "SUNFLOWER BLACK EYE"], ["SUNFLOWER GRN", "SUNFLOWER GREEN EYE"], ["SUNFLOWER GREENBURST", "SUNFLOWER GREEN EYE"], ["SUNFLOWER MAR", "SUNFLOWER MARLEY"], ["SUNFLOWER PLM", "SUNFLOWER PLUM"], ["VERONICA SPLASH", "VERONICA"], ["VERONICA", "VERONICA"], ["SNAP CHANTILLY", "SNAPDRAGON"], ["SNAPDRAGON", "SNAPDRAGON"], ["AGERATUM", ""], ["CARTHAMUS", "CARTAMO"], ["CELOSIA - SUNDAY", ""], ["CELOSIA - CHIEF Cerebros", ""], ["ANEMONA", ""], ["RANUNCULUS ITALIANO", "RANUNCULUS ITALIANO"], ["CRISANTEMO", "CRISANTEMO"], ["CRISANTEMO DESB", "CRISANTEMO"], ["ORNITHOGALUM", ""], ["HELLYCHR YELLOW", ""], ["HELLYCHR ORANGE", ""], ["HELLYCHR WHITE", ""], ["HELLYCHR RED", ""], ["HELLYCHR SALMON", ""], ["HELLYCHR BRITE PINK", ""], ["MARIGOLD ORANGE", "MARIGOLD"], ["MARIGOLD YELLOW", "MARIGOLD"], ["VERBENA", ""], ["BUNNY TAILS", ""], ["DELPHINIUM", ""], ["PHACELIA", ""], ["CRASPEDIA", ""], ["DIANTHUS AZN PURPLE", "DIANTHUS"], ["DIANTHUS AZN CHERRY", "DIANTHUS"], ["DIANTHUS AZN MAGIC", "DIANTHUS"], ["GOMPRHENA CARMINE (H PK)", ""], ["GOMPRHENA PURPLE", ""], ["GOMPRHENA STRAWBERRY (RED)", ""], ["GOMPRHENA ORANGE", ""], ["GOMPRHENA WHITE", ""], ["QIS STATICE", ""], ["KALE", ""], ["LISIANTHUS", ""], ["MALELUCA SIN RO", "MALELUCA"], ["GREENS (ROM+MAL)", ""], ["MYRTLE", "MYRTLE"], ["MYRTLE - SNAKE", "SNEAK MYRTLE"], ["RUDBECKIA", ""], ["AMARANTHUS HOT BISCUIT", ""], ["AMARANTHUS RED SPIKE", ""], ["SOLIDAGO", "SOLIDAGO"], ["MONTECASINO", ""], ["SCABIOSA", ""], ["BUPLEURUM", ""], ["Hortensia", ""], ["Muestras", ""], ["LIRIOS", "LIRIO"], ["RITRO", ""], ["RDBK GREEN WIZARD", ""]];
+let presupuestoData = Presupuesto.readCache();
+async function refreshPresupuesto() {
+  try {
+    const { changed, data } = await Presupuesto.refreshPpto();
+    if (!changed) return;
+    presupuestoData = data;
+    console.log(` Presupuesto leido de SharePoint (${data.file}, modificado ${data.modified}): ${data.flores.length} flores`);
+    scheduleCorSync();
+  } catch (error) {
+    console.error(' Presupuesto: no se pudo leer SharePoint:', error.message);
+  }
+}
+if (Presupuesto.settings()) {
+  setTimeout(refreshPresupuesto, 20000);
+  setInterval(refreshPresupuesto, 15 * 60 * 1000);
+}
+async function ensureHomologSheet(rvp) {
+  if (rvp.sheets[HOMOLOG_SHEET]) return;
+  const head = { bold: true, bg: '#1f4e78', color: '#ffffff', align: 'center' };
+  const cells = { A1: { v: 'PPTO', s: head }, B1: { v: 'Flor', s: head } };
+  HOMOLOG_SEED.forEach(([ppto, flor], i) => {
+    cells[`A${i + 2}`] = { v: ppto };
+    if (flor) cells[`B${i + 2}`] = { v: flor };
+  });
+  const sheet = { maxRow: HOMOLOG_SEED.length + 50, maxCol: 4, colWidths: { A: 30, B: 26 }, merges: [], cells, hidden: 'hidden' };
+  const order = (rvp.sheetOrder || []).filter(n => n !== HOMOLOG_SHEET);
+  await patchWorkbook('rvp', { meta: { sheetOrder: [...order, HOMOLOG_SHEET] }, sheets: { [HOMOLOG_SHEET]: sheet } });
+  console.log(` ${HOMOLOG_SHEET}: hoja oculta creada con ${HOMOLOG_SEED.length} flores del presupuesto`);
+  const { workbookName, sheetOrder, tables } = rvp;
+  broadcastBook('rvp', 'live', { deltas: {}, sheets: [HOMOLOG_SHEET], deleted: [], meta: { workbookName, sheetOrder, tables, pivots: rvp.pivots } });
+}
+function homologOf(rvp) {
+  const sheet = rvp.sheets[HOMOLOG_SHEET];
+  if (!sheet) return HOMOLOG_SEED;
+  const c = sheet.cells || {};
+  const out = [];
+  for (const coord of Object.keys(c)) {
+    const m = /^A(\d+)$/.exec(coord);
+    if (!m || m[1] === '1') continue;
+    const ppto = String(c[coord].v ?? '').trim();
+    if (ppto) out.push([Number(m[1]), ppto, String((c[`B${m[1]}`] || {}).v ?? '').trim()]);
+  }
+  return out.sort((a, b) => a[0] - b[0]).map(([, ppto, flor]) => [ppto, flor]);
+}
+
 async function syncAppend(reunion, cosecha) {
   const rvp = await loadWorkbook('rvp');
   await ensureProyReqSheet(rvp);
@@ -876,7 +928,9 @@ async function syncAppend(reunion, cosecha) {
   await ensureOrdersLayout(rvp);
   await ensureProductosSheet(rvp, reunion, cosecha);
   await addNewProductos(rvp, reunion, cosecha);
-  const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp);
+  await ensureHomologSheet(rvp);
+  const presupuesto = presupuestoData ? { ppto: presupuestoData, homolog: homologOf(rvp) } : null;
+  const { sheet } = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp, presupuesto ? { presupuesto } : {});
   const md5 = obj => crypto.createHash('md5').update(JSON.stringify(obj)).digest('hex');
   const sig = md5([sheet.cells, sheet.reunionMin]); // the Min too: a Min typed alone changes no cell
   if (sig === appendSig && rvp.sheets.Append) return; // nothing new

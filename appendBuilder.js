@@ -76,6 +76,17 @@ function flagLookup(reunionBook, rvpBook) {
   };
 }
 
+// the Flor General names (column K of Flag) as they are written: squashed -> original
+function flagGenerals(reunionBook, rvpBook) {
+  const flag = (rvpBook && rvpBook.sheets && rvpBook.sheets.Flag) || reunionBook.sheets.Flag;
+  const out = new Map();
+  if (!flag) return out;
+  for (const [coord, cell] of Object.entries(flag.cells)) {
+    if (/^K\d+$/.test(coord) && text(cell.v).trim()) out.set(squash(cell.v), text(cell.v));
+  }
+  return out;
+}
+
 function lastRowOf(cells, col) {
   let last = 0;
   const re = new RegExp(`^${col}(\\d+)$`);
@@ -281,6 +292,69 @@ function tabProyeccionRows(found, flagOf, onlySat) {
   return out;
 }
 
+// year and week of Plan de cosecha (Sat..Fri) of a date serial, e.g. Fri 01-ene-2027 -> [2026, 53]
+function planYearWeek(serial) {
+  const d = new Date(EPOCH + (Math.floor(serial) + 2) * 86400000);
+  d.setUTCDate(d.getUTCDate() + 3 - ((d.getUTCDay() + 6) % 7));
+  return [d.getUTCFullYear(), planWeek(serial)];
+}
+
+// PRESUPUESTO rows (their SharePoint Excel, sheet PPTO, presupuesto.js) where a flower has NO CORTE that week:
+// - homolog: [[PPTO name, Reunion flower]] of the hidden sheet "Homologacion PPTO"; a blank flower = not used
+// - the Reunion flower gives its Flor General: an existing Flor General as is, else the same Flag as the CORTE
+//   rows; not found -> again with one word less ("SUNFLOWER BLACK EYE" -> ... -> "SUNFLOWER"), so a name
+//   written ahead of a future split lands on today's Flor General and follows it once Flag has it
+// - no CORTE / COMPRA of that Flor General in that week (Semana Prod) -> the budget of that week goes in
+// - only from this week, PRESUPUESTO_WEEKS weeks ahead (the orders of PegarData reach ~13 weeks)
+const PRESUPUESTO_WEEKS = 16;
+function presupuestoRows(ppto, homolog, flagOf, flagNames, corteRows, today = todaySerial()) {
+  if (!ppto || !Array.isArray(ppto.flores) || !homolog || !homolog.length) return [];
+  const byName = new Map(ppto.flores.map(f => [squash(f.name), f]));
+  const resolve = name => {
+    const words = squash(name).split(' ');
+    for (let n = words.length; n >= 1; n--) {
+      const cand = words.slice(0, n).join(' ');
+      if (flagNames.has(cand)) return flagNames.get(cand);
+      const hit = flagOf(cand);
+      if (hit && hit !== 'SIN CONSOLIDAR') return hit;
+    }
+    return name;
+  };
+  const withCorte = new Set(corteRows.map(r => `${squash(r[COL['Flor General (Formula)']])}|${r[COL['Semana Prod']]}`));
+  const weeks = [];
+  for (let i = 0; i < PRESUPUESTO_WEEKS; i++) {
+    const [y, w] = planYearWeek(today + 7 * i);
+    weeks.push({ key: `${y}-${w}`, week: w, sat: saturdaySerial(y, w) });
+  }
+  const out = [];
+  for (const [pptoName, flor] of homolog) {
+    const f = byName.get(squash(pptoName));
+    if (!f || !text(flor).trim()) continue;
+    const general = resolve(flor);
+    for (const wk of weeks) {
+      const qty = f.weeks[wk.key];
+      if (!qty || withCorte.has(`${squash(general)}|${wk.week}`)) continue;
+      const row = new Array(HEADERS.length).fill(null);
+      row[COL.STATUS] = 'Proyeccion';
+      row[COL.Distribuidor] = 'PRESUPUESTO';
+      row[COL['Cust Name']] = 'PRESUPUESTO';
+      row[COL['No.']] = 'PRESUPUESTO';
+      row[COL.FLOR] = text(flor).trim();
+      row[COL.Descripcion] = f.name;
+      row[COL['Total Tallos 1']] = qty;
+      row[COL['Fecha Produccion']] = wk.sat;
+      row[COL['Semana Prod']] = wk.week;
+      row[COL['Status orden (Formula)']] = 'FIRME';
+      row[COL['Flor General (Formula)']] = general;
+      row[COL['Total de tallos 2']] = 0;
+      row[COL['Flor 123']] = f.name;
+      row[COL['Flor y Color']] = florYColor(f.name);
+      out.push(row);
+    }
+  }
+  return out;
+}
+
 // Saturday that opens week `week` of `year` (same calendar as Plan de cosecha)
 function saturdaySerial(year, week) {
   const jan4 = Date.UTC(year, 0, 4);
@@ -347,12 +421,18 @@ function inventarioRows(reunionBook, flagOf, products, sheetName = 'Inventario',
   return out;
 }
 
-function buildAppendRows(reunionBook, cosechaBook, rvpBook) {
+// extras.presupuesto = { ppto, homolog } (server.js): adds the PRESUPUESTO rows
+function buildAppendRows(reunionBook, cosechaBook, rvpBook, extras = {}) {
   const flagOf = flagLookup(reunionBook, rvpBook);
   const prod = productosOf(rvpBook);
   const products = productNames(reunionBook, cosechaBook, prod);
+  const corte = proyeccionRows(cosechaBook, flagOf);
+  const pre = extras.presupuesto
+    ? presupuestoRows(extras.presupuesto.ppto, extras.presupuesto.homolog, flagOf, flagGenerals(reunionBook, rvpBook), corte)
+    : [];
   const rows = [
-    ...proyeccionRows(cosechaBook, flagOf),
+    ...corte,
+    ...pre,
     ...inventarioRows(reunionBook, flagOf, products),
     ...inventarioRows(reunionBook, flagOf, products, 'Inventario Viernes', 'INVENTARIO VIERNES'),
     ...requerimientoRows(reunionBook, flagOf, products)
@@ -495,8 +575,8 @@ function reunionMins(reunionBook) {
   return out;
 }
 
-function buildAppendSheet(reunionBook, cosechaBook, rvpBook) {
-  const rows = buildAppendRows(reunionBook, cosechaBook, rvpBook);
+function buildAppendSheet(reunionBook, cosechaBook, rvpBook, extras = {}) {
+  const rows = buildAppendRows(reunionBook, cosechaBook, rvpBook, extras);
   const prev = rvpBook && rvpBook.sheets && rvpBook.sheets.Append;
   const templates = formulaTemplates(prev);
   const formulaCols = new Map(Object.keys(DEFAULT_FORMULAS).map(h => [COL[h], h]));
@@ -566,4 +646,4 @@ function buildCorteRows(reunionBook, cosechaBook, rvpBook) {
   return rows;
 }
 
-module.exports = { buildAppendSheet, buildAppendRows, buildCorteRows, productosSeed, productosNuevos, HEADERS, planWeek, isoWeek };
+module.exports = { buildAppendSheet, buildAppendRows, presupuestoRows, buildCorteRows, productosSeed, productosNuevos, HEADERS, planWeek, isoWeek };
