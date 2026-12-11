@@ -305,9 +305,10 @@ function planYearWeek(serial) {
 //   rows; not found -> again with one word less ("SUNFLOWER BLACK EYE" -> ... -> "SUNFLOWER"), so a name
 //   written ahead of a future split lands on today's Flor General and follows it once Flag has it
 // - no CORTE / COMPRA of that Flor General in that week (Semana Prod) -> the budget of that week goes in
-// - only from this week, PRESUPUESTO_WEEKS weeks ahead (the orders of PegarData reach ~13 weeks)
-const PRESUPUESTO_WEEKS = 16;
-function presupuestoRows(ppto, homolog, flagOf, flagNames, corteRows, today = todaySerial()) {
+// - only from this week up to the last week the orders (PegarData) reach, so it moves with them
+//   (looked for at most PRESUPUESTO_MAX_WEEKS ahead; week numbers repeat after a year)
+const PRESUPUESTO_MAX_WEEKS = 26;
+function presupuestoRows(ppto, homolog, flagOf, flagNames, corteRows, reqRows, today = todaySerial()) {
   if (!ppto || !Array.isArray(ppto.flores) || !homolog || !homolog.length) return [];
   const byName = new Map(ppto.flores.map(f => [squash(f.name), f]));
   const resolve = name => {
@@ -321,11 +322,15 @@ function presupuestoRows(ppto, homolog, flagOf, flagNames, corteRows, today = to
     return name;
   };
   const withCorte = new Set(corteRows.map(r => `${squash(r[COL['Flor General (Formula)']])}|${r[COL['Semana Prod']]}`));
+  const reqWeeks = new Set(reqRows.map(r => r[COL['Semana Prod']]).filter(w => w != null));
   const weeks = [];
-  for (let i = 0; i < PRESUPUESTO_WEEKS; i++) {
+  for (let i = 0; i < PRESUPUESTO_MAX_WEEKS; i++) {
     const [y, w] = planYearWeek(today + 7 * i);
     weeks.push({ key: `${y}-${w}`, week: w, sat: saturdaySerial(y, w) });
   }
+  let lastIdx = -1;
+  weeks.forEach((wk, i) => { if (reqWeeks.has(wk.week)) lastIdx = i; });
+  weeks.length = lastIdx + 1;
   const out = [];
   for (const [pptoName, flor] of homolog) {
     const f = byName.get(squash(pptoName));
@@ -427,15 +432,16 @@ function buildAppendRows(reunionBook, cosechaBook, rvpBook, extras = {}) {
   const prod = productosOf(rvpBook);
   const products = productNames(reunionBook, cosechaBook, prod);
   const corte = proyeccionRows(cosechaBook, flagOf);
+  const req = requerimientoRows(reunionBook, flagOf, products);
   const pre = extras.presupuesto
-    ? presupuestoRows(extras.presupuesto.ppto, extras.presupuesto.homolog, flagOf, flagGenerals(reunionBook, rvpBook), corte)
+    ? presupuestoRows(extras.presupuesto.ppto, extras.presupuesto.homolog, flagOf, flagGenerals(reunionBook, rvpBook), corte, req)
     : [];
   const rows = [
     ...corte,
     ...pre,
     ...inventarioRows(reunionBook, flagOf, products),
     ...inventarioRows(reunionBook, flagOf, products, 'Inventario Viernes', 'INVENTARIO VIERNES'),
-    ...requerimientoRows(reunionBook, flagOf, products)
+    ...req
   ];
   for (const row of rows) {
     // a cut / purchase line of Plan de cosecha whose "product + COLOR" is a product of the sheet goes to it
