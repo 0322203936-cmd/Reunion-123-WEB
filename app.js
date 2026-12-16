@@ -339,6 +339,9 @@
     setWorkbookKey(key);
     workbook = workbookReady(nextWorkbook, key);
     workbookCache.set(WB_KEY, workbook);
+    // simulación de esta PC (sim.js): otra vez encima de la copia que se pone
+    const simChanges = window.MauriSim ? window.MauriSim.prepare(workbook, WB_KEY) : [];
+    if (window.MauriSim) window.MauriSim.renderBanner();
     if (workbook.workbookName) document.title = workbook.workbookName;
 
     const statusInfo = document.getElementById('statusFormulaInfo');
@@ -358,6 +361,7 @@
     if (!workbookEngineCache.has(WB_KEY)) engine.recalculateAll();
     else if (pend && pend.full) engine.recalculateAll();
     else if (pend && pend.changes.length) engine.recalculateCells(pend.changes); // changes that arrived in the background
+    if (simChanges.length && workbookEngineCache.has(WB_KEY) && !(pend && pend.full)) engine.recalculateCells(simChanges);
     renderSheetTabs();
     renderSheet();
     selectCell('A1', false);
@@ -738,6 +742,9 @@
   }
   function applyRemote(data) {
     if (!workbook) return;
+    // simulación (sim.js): fuera lo simulado, entran los datos reales, y se vuelve a poner encima
+    const simOn = !!(window.MauriSim && window.MauriSim.active());
+    if (simOn) { remoteChanges.push(...window.MauriSim.beforeRemote(workbook, WB_KEY)); remoteRedraw = true; }
     const changed = new Set();
     const editing = inlineEditor ? inlineEditor.coord : null;
     for (const [name, delta] of Object.entries(data.deltas || {})) {
@@ -783,6 +790,7 @@
     // a pivot this computer shows with "Corte Diario": drawn again over the weekly output that arrived
     if (window.MauriPivot && window.MauriPivot.onRemoteCells && window.MauriPivot.onRemoteCells([...changed])) remoteRedraw = true;
     dropUndoFor(changed);
+    if (simOn) remoteChanges.push(...window.MauriSim.afterRemote(workbook, WB_KEY));
     scheduleRemoteRender();
   }
   async function fetchRemoteSheet(name) {
@@ -794,6 +802,7 @@
     applyPersonalFilters(key, name, sheet);
     if (sheet.filters && sheet.filters.length) recomputeFilterHidden(sheet);
     learnSent(sheet, name);
+    if (window.MauriSim && window.MauriSim.active()) window.MauriSim.reapply(workbook, key);
     if (window.MauriPivot && window.MauriPivot.onRemoteCells) window.MauriPivot.onRemoteCells([name]);
     remoteFull = true;
     scheduleRemoteRender();
@@ -1182,6 +1191,8 @@
   let saving = Promise.resolve();
   function queueWorkbookSave() {
     saveTimeout = null;
+    // simulación en esta PC (sim.js): nada se guarda; lo capturado mientras tanto también es simulado
+    if (window.MauriSim && window.MauriSim.active()) { dirtySheets.clear(); touchedCells.clear(); return; }
     const names = [...dirtySheets];
     if (!names.length || !workbook) return;
     const touched = new Map(touchedCells);
@@ -2311,7 +2322,9 @@
         + (window.MauriCorMarks ? window.MauriCorMarks.cellExtra(activeSheet, r, c, sheet) : ''); // Reunion: Cor changed in Plan de cosecha
       if (reqBadge) cls.push('has-req');
       if (window.MauriWeeks && window.MauriWeeks.weekMismatch(activeSheet, r, c, sheet)) cls.push('wk-off'); // days don't add up to the week
-      tr += `<td data-coord="${coord}"${spanAttrs}${cls.length ? ` class="${cls.join(' ')}"` : ''}${styleAttr}>${reqBadge}${escapeHtml(disp.text)}${afBtn}</td>`;
+      const simTitle = window.MauriSim ? window.MauriSim.cellTitle(activeSheet, coord) : ''; // sim.js: celda cambiada por la simulación
+      if (simTitle) cls.push('sim-cell');
+      tr += `<td data-coord="${coord}"${spanAttrs}${cls.length ? ` class="${cls.join(' ')}"` : ''}${simTitle ? ` title="${escapeHtml(simTitle)}"` : ''}${styleAttr}>${reqBadge}${escapeHtml(disp.text)}${afBtn}</td>`;
     }
     if (cw.rightPad > 0) tr += `<td class="h-spacer" style="width:${cw.rightPad}px"></td>`;
     return tr + '</tr>';
