@@ -6,6 +6,10 @@
 //   { tipo:'pedido', flor, color?, fecha|semana, tallos, estimado? } -> fila nueva en PegarData
 //   { tipo:'bouquet', descripcion, cajas, fecha|semana, estimado? }  -> las filas de un pedido real con esa
 //                                                                       Descripcion, con esas cajas (tallos por caja igual)
+//   (pedido y bouquet: cliente? = el Distribuidor / Cust Name de un pedido real; orden? = No. del pedido, ej. SIM-1)
+//   { tipo:'modificar_pedidos', filtro:{cliente,orden,flor,color,descripcion,fecha,semana}, accion:'quitar'|'multiplicar'|'mover',
+//     factor?, nueva_fecha? | nueva_semana? }                         -> cambia / quita filas reales de PegarData
+//   { tipo:'produccion', flor, color?, fecha|semana, tallos }         -> Proyeccion (CORTE) extra en el Append + Cor de Reunion si está esa fecha
 //   { tipo:'reunion', flor, columna, fecha?, valor? | sumar? }        -> celda de la hoja Reunion
 //   { tipo:'celdas', hoja, celdas:{ A1: valor } }                     -> celdas tal cual
 // ============================================================================
@@ -57,6 +61,25 @@
     if (out.length < n) throw new Error('PegarData no tiene filas libres dentro del rango que suma Reunion');
     return out;
   }
+
+  // Distribuidor (A) y Cust Name (B) de un pedido real de ese cliente
+  function clienteOf(c, last, cliente) {
+    const want = norm(cliente);
+    let hit = null;
+    for (let r = 2; r <= last; r++) {
+      const a = norm(v(c, 'A' + r)), b = norm(v(c, 'B' + r));
+      if (a === want || b === want) { hit = r; break; }
+      if (!hit && (a.includes(want) || b.includes(want))) hit = r;
+    }
+    if (!hit) {
+      const all = new Set();
+      for (let r = 2; r <= last && all.size < 40; r++) { const a = String(v(c, 'A' + r) ?? '').trim(); if (a) all.add(a); }
+      throw new Error(`No encontré el cliente "${cliente}" en PegarData (Distribuidor / Cust Name). Clientes: ${[...all].join(', ')}`);
+    }
+    return { A: v(c, 'A' + hit), B: v(c, 'B' + hit) };
+  }
+  const ordenOf = op => String(op.orden || '').trim() || (op.estimado ? 'SIM-EST' : 'SIM');
+  const ordenConEst = op => { const o = ordenOf(op); return op.estimado && !/est/i.test(o) ? o + ' EST' : o; };
 
   // bouquet: un pedido real con esa Descripcion (columna G) da la receta (flores y tallos por caja)
   function bouquetPlan(book, op) {
@@ -180,8 +203,8 @@
       const [free] = freeRows(book, c, last, 1);
       const flor = model ? v(c, 'E' + model) : String(op.flor).toUpperCase();
       const color = wantColor ? v(c, 'F' + model) : (op.color ? String(op.color).toUpperCase() : (model ? v(c, 'F' + model) : ''));
-      const etiqueta = op.estimado ? 'SIMULACION EST' : 'SIMULACION';
-      const put = { A: 'SIMULACIÓN', B: 'SIMULACIÓN', C: etiqueta, E: flor, F: color, H: fecha, N: tallos, O: fecha, U: `${flor} ${color ?? ''}` };
+      const cli = op.cliente ? clienteOf(c, last, op.cliente) : { A: 'SIMULACIÓN', B: 'SIMULACIÓN' };
+      const put = { A: cli.A, B: cli.B, C: ordenConEst(op), E: flor, F: color, H: fecha, N: tallos, O: fecha, U: `${flor} ${color ?? ''}` };
       if (model) for (const col of ['D', 'G', 'P', 'Q', 'R']) { const x = v(c, col + model); if (x !== undefined) put[col] = x; }
       return Object.entries(put).map(([col, valor]) => ({ hoja: 'PegarData', coord: col + free, valor }));
     }
@@ -191,13 +214,15 @@
       const { c, fecha, cajas } = plan;
       const comps = bouquetComponents(plan);
       const free = freeRows(book, c, plan.last, comps.length);
+      const cli = op.cliente ? clienteOf(c, plan.last, op.cliente) : null;
       const out = [];
       comps.forEach((comp, i) => {
         const r = comp.r, row = free[i];
         const put = {};
         for (const col of 'ABDEFGMPQR') { const x = v(c, col + r); if (x !== undefined) put[col] = x; }
         const o = Number(v(c, 'O' + r)), h = Number(v(c, 'H' + r));
-        put.C = op.estimado ? 'SIMULACION EST' : 'SIMULACION';
+        if (cli) { put.A = cli.A; put.B = cli.B; }
+        put.C = ordenConEst(op);
         put.H = Number.isFinite(o) && Number.isFinite(h) && o && h ? fecha + (h - o) : fecha;
         put.O = fecha;
         put.I = cajas;
@@ -209,6 +234,43 @@
         for (const [col, valor] of Object.entries(put)) out.push({ hoja: 'PegarData', coord: col + row, valor });
       });
       return out;
+    }
+    if (op.tipo === 'modificar_pedidos') {
+      const pd = book.sheets && book.sheets.PegarData;
+      if (!pd) throw new Error('No está la hoja PegarData (libro reunion)');
+      const c = pd.cells || {};
+      const rows = matchPedidos(c, lastRowOf(c), op.filtro || {});
+      const out = [];
+      const put = (col, r, valor) => out.push({ hoja: 'PegarData', coord: col + r, valor });
+      const accion = norm(op.accion);
+      for (const r of rows) {
+        if (accion === 'QUITAR') {
+          for (const col of ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W']) if (c[col + r] !== undefined) put(col, r, '');
+        } else if (accion === 'MULTIPLICAR') {
+          const f = Number(op.factor);
+          if (!Number.isFinite(f) || f < 0) throw new Error('Falta el factor (ej. 1.2 = +20%, 0.5 = la mitad)');
+          for (const col of ['I', 'J', 'L', 'N']) { const x = Number(v(c, col + r)); if (Number.isFinite(x) && x) put(col, r, Math.round(x * f)); }
+        } else if (accion === 'MOVER') {
+          const o = Number(v(c, 'O' + r)), h = Number(v(c, 'H' + r));
+          const nueva = fechaOf({ fecha: op.nueva_fecha, semana: op.nueva_semana });
+          put('O', r, nueva);
+          if (Number.isFinite(o) && Number.isFinite(h) && o && h) put('H', r, nueva + (h - o)); else put('H', r, nueva);
+        } else throw new Error('accion debe ser quitar, multiplicar o mover');
+      }
+      return out;
+    }
+    if (op.tipo === 'produccion') {
+      // en Reunion: el Cor de ese producto y fecha (si la fecha está); en el Append lo agrega el servidor (appendProduccion)
+      const tallos = Number(op.tallos);
+      if (!Number.isFinite(tallos) || !tallos) throw new Error('Faltan los tallos de producción');
+      const fecha = fechaOf(op);
+      let lay;
+      try { lay = reunionLayout(book); } catch (e) { return []; }
+      const row = (op.color && lay.rows.get(norm(op.flor + ' ' + op.color))) || lay.rows.get(norm(op.flor));
+      const b = lay.blocks.get(fecha);
+      if (!row || !b || !b.cols.COR) return [];
+      const coord = b.cols.COR + row;
+      return [{ hoja: 'Reunion', coord, valor: (Number(v(lay.sheet.cells, coord)) || 0) + tallos }];
     }
     if (op.tipo === 'reunion') {
       const lay = reunionLayout(book);
@@ -236,6 +298,56 @@
     throw new Error(`Tipo de paso desconocido: ${op.tipo}`);
   }
 
+  function matchPedidos(c, last, filtro) {
+    const f = filtro || {};
+    const keys = ['cliente', 'orden', 'flor', 'color', 'descripcion', 'fecha', 'semana'].filter(k => f[k] != null && f[k] !== '');
+    if (!keys.length) throw new Error('Para cambiar pedidos di cuáles: cliente, orden, flor, color, descripcion, fecha o semana');
+    const fecha = f.fecha ? toSerial(f.fecha) : null;
+    const rows = [];
+    for (let r = 2; r <= last; r++) {
+      if (String(v(c, 'E' + r) ?? '').trim() === '') continue;
+      if (f.cliente && !(norm(v(c, 'A' + r)).includes(norm(f.cliente)) || norm(v(c, 'B' + r)).includes(norm(f.cliente)))) continue;
+      if (f.orden && norm(v(c, 'C' + r)) !== norm(f.orden)) continue;
+      if (f.flor && norm(v(c, 'E' + r)) !== norm(f.flor)) continue;
+      if (f.color && norm(v(c, 'F' + r)) !== norm(f.color)) continue;
+      if (f.descripcion && norm(v(c, 'G' + r)) !== norm(f.descripcion)) continue;
+      const o = Number(v(c, 'O' + r));
+      if (fecha != null && o !== fecha) continue;
+      if (f.semana != null && f.semana !== '' && !(o && planWeek(o) === Number(f.semana))) continue;
+      rows.push(r);
+    }
+    if (!rows.length) throw new Error(`Ningún pedido de PegarData cumple: ${keys.map(k => k + '=' + f[k]).join(', ')}`);
+    if (rows.length > 5000) throw new Error(`Son ${rows.length} filas: afina el filtro`);
+    return rows;
+  }
+
+  // producción simulada en las filas del Append (las arma appendBuilder): copia una fila de Proyeccion de esa flor
+  function appendProduccion(rows, COL, ops) {
+    for (const op of ops) {
+      if (!op || op.tipo !== 'produccion') continue;
+      const tallos = Number(op.tallos);
+      const fecha = fechaOf(op);
+      const flor = norm(op.flor), color = norm(op.color);
+      const proy = rows.filter(r => r[COL.STATUS] === 'Proyeccion');
+      const t = proy.find(r => norm(r[COL.FLOR]) === flor && (!color || norm(r[COL['Flor Color']]) === color))
+        || proy.find(r => norm(r[COL['Flor 123']]) === norm(op.flor + (op.color ? ' ' + op.color : '')))
+        || proy.find(r => norm(r[COL['Flor 123']]) === flor)
+        || (!color && proy.find(r => norm(r[COL['Flor General (Formula)']]) === flor));
+      if (!t) throw new Error(`No hay Proyeccion de ${op.flor}${op.color ? ' ' + op.color : ''} en el Append para copiarla`);
+      const row = t.slice();
+      if (t.extra) row.extra = { ...t.extra };
+      row[COL['No.']] = ordenOf(op);
+      row[COL['Fecha Produccion']] = fecha;
+      row[COL['Load Date']] = fecha;
+      row[COL['Semana Prod']] = planWeek(fecha);
+      if (COL['Semana Load'] != null) row[COL['Semana Load']] = planWeek(fecha - 2);
+      row[COL['Total Tallos 1']] = tallos;
+      if (COL['Total de tallos 2'] != null) row[COL['Total de tallos 2']] = 0;
+      rows.push(row);
+    }
+    return rows;
+  }
+
   // celdas de Reunion que conviene mirar antes / después (Req y Fal de esa flor en esa fecha)
   function watch(book, op) {
     try {
@@ -246,6 +358,11 @@
         const out = [];
         for (const comp of bouquetComponents(plan)) for (const w of watch(book, { tipo: 'pedido', flor: comp.flor, fecha, soloReqFal: true })) if (!out.some(x => x.coord === w.coord)) out.push(w);
         return out;
+      }
+      if (op.tipo === 'produccion') {
+        const lay0 = reunionLayout(book);
+        const name = (op.color && lay0.rows.has(norm(op.flor + ' ' + op.color))) ? op.flor + ' ' + op.color : op.flor;
+        return watch(book, { tipo: 'pedido', flor: name, fecha: op.fecha, semana: op.semana });
       }
       if (op.tipo !== 'pedido' && op.tipo !== 'reunion') return [];
       const lay = reunionLayout(book);
@@ -271,9 +388,14 @@
       totalTallos: comps.reduce((s, x) => s + x.tallos, 0) };
   }
   // pasos que agregan filas a PegarData (entran al Append de las tablas dinámicas)
-  const isPedido = op => !!op && (op.tipo === 'pedido' || op.tipo === 'bouquet' || (op.tipo === 'celdas' && op.hoja === 'PegarData'));
+  // pasos del libro reunion que cambian el Append (pedidos, producción, PegarData, Inventario)
+  const isPedido = op => !!op && (['pedido', 'bouquet', 'modificar_pedidos', 'produccion'].includes(op.tipo) || (op.tipo === 'celdas' && /^(PegarData|Inventario|Inventario Viernes|Reunion)$/.test(op.hoja)));
+  // número de orden para un pedido simulado nuevo (se fija al crearlo: así no cambia al volver a aplicarse)
+  let seq = 0;
+  const nuevaOrden = op => `SIM-${op && op.estimado ? 'EST-' : ''}${Date.now().toString(36).slice(-3).toUpperCase()}${++seq}`;
+  const describeModificar = (book, op) => matchPedidos(book.sheets.PegarData.cells || {}, lastRowOf(book.sheets.PegarData.cells || {}), op.filtro || {}).length;
 
-  const api = { resolve, watch, toSerial, serialToIso, norm, planWeek, describeBouquet, isPedido };
+  const api = { resolve, watch, toSerial, serialToIso, norm, planWeek, describeBouquet, describeModificar, isPedido, nuevaOrden, appendProduccion };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SimOps = api;
 })(typeof window !== 'undefined' ? window : globalThis);

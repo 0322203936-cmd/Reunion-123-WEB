@@ -2687,6 +2687,9 @@ body.pv-panel-open.pv-panel-min .pv-dg-panel { right: 40px; }
 td.sim-cell{box-shadow:inset 0 0 0 2px #f08c00}
 td.sim-cell{background-image:linear-gradient(225deg,#f08c00 7px,transparent 7px),linear-gradient(rgba(255,170,40,.35),rgba(255,170,40,.35))!important}
 .sim-table small{color:#666;margin-left:4px}
+/* renglón que solo existe en la simulación (orden simulada nueva): naranja más fuerte */
+td.sim-cell.sim-new{box-shadow:inset 0 0 0 2px #d9480f}
+td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transparent 7px),linear-gradient(rgba(247,103,7,.45),rgba(247,103,7,.45))!important}
 .sim-modal-back{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:100000;display:flex;align-items:center;justify-content:center}
 .sim-modal{background:#fff;border-radius:8px;width:min(560px,92vw);max-height:80vh;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.25);font:13px Segoe UI,Arial,sans-serif;color:#222}
 .sim-modal-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #ddd}

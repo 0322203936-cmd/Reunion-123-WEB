@@ -74,6 +74,31 @@
   }
 
   // calculated field formula like 'Total Tallos 1'-'Total de tallos 2' (field names in quotes, numbers, + - * / and parentheses)
+  // registros de una hoja que no está en el motor de fórmulas (sim.js: el Append sin simulación), como readSourceNow
+  const sheetRecCache = new WeakMap();
+  function recordsFromSheet(p, sheet) {
+    if (!sheet || !sheet.cells) return { fields: [], records: [] };
+    const hit = sheetRecCache.get(sheet);
+    const ck = JSON.stringify(p.calcFields || []);
+    if (hit && hit.ck === ck) return hit;
+    const c = sheet.cells;
+    const fields = [];
+    let maxC = 0;
+    for (const coord of Object.keys(c)) { const m = /^([A-Z]+)1$/.exec(coord); if (m) maxC = Math.max(maxC, colToIndex(m[1])); }
+    for (let i = 1; i <= maxC; i++) { const v = (c[indexToCol(i) + '1'] || {}).v; fields.push(v === '' || v == null ? `Columna${i}` : String(v)); }
+    const records = [];
+    const maxR = sheet.maxRow || 0;
+    for (let r = 2; r <= maxR; r++) {
+      const rec = {};
+      let any = false;
+      fields.forEach((f, i) => { let v = (c[indexToCol(i + 1) + r] || {}).v; if (v === '' || v === undefined) v = null; if (v !== null) any = true; rec[f] = v; });
+      if (any) records.push(rec);
+    }
+    for (const cf of p.calcFields || []) { const fn = calcFieldFn(cf.formula); for (const rec of records) rec[cf.name] = fn(rec); if (!fields.includes(cf.name)) fields.push(cf.name); }
+    const out = { ck, fields, records };
+    sheetRecCache.set(sheet, out);
+    return out;
+  }
   function calcFieldFn(formula) {
     const tokens = String(formula).replace(/^=/, '').match(/'(?:[^']|'')*'|\d+(?:\.\d+)?|[-+*/()]|\S/g) || [];
     let i = 0;
@@ -160,8 +185,10 @@
     });
   }, 0);
 
+  let rawSource = false; // sim.js: la tabla "de antes" lee el Append sin simulación tal cual (no está en el motor)
   function readSource(p) {
     const sheetObj = wb().sheets[p.source.sheet];
+    if (rawSource) { const r = recordsFromSheet(p, sheetObj); return { fields: [...r.fields], records: r.records }; }
     const key = `${p.source.sheet}\u0001${p.source.ref}\u0001${JSON.stringify(p.calcFields || [])}`;
     const hit = sourceCache.get(key);
     if (hit && hit.sheetObj === sheetObj && sheetObj && hit.cells === sheetObj.cells) return { fields: [...hit.fields], records: hit.records };
@@ -745,8 +772,42 @@
     });
 
     // compact / outline: the parent row carries its subtotal, children follow
+    // simulación (sim.js): debajo de cada renglón abierto con +, un renglón por orden simulada / quitada / cambiada
+    // con lo que esa orden suma o resta (sus filas del Append simulado menos las del Append sin simulación)
+    const simInfo = window.MauriSim && window.MauriSim.pivotOrderInfo ? window.MauriSim.pivotOrderInfo() : null;
+    const pathStack = [];
+    let simBaseRecs = null;
+    const negRec = rec => {
+      const out = { ...rec };
+      for (const k of Object.keys(out)) if (typeof out[k] === 'number' && k !== 'Fecha Produccion' && k !== 'Load Date' && !/^semana/i.test(k)) out[k] = -out[k];
+      return out;
+    };
+    const simExtras = (records, depth) => {
+      if (!simInfo) return [];
+      const noOf = rec => String(rec['No.'] ?? '').trim();
+      const groups = new Map();
+      const add = (no, rec) => { if (!groups.has(no)) groups.set(no, []); groups.get(no).push(rec); };
+      for (const rec of records) if (simInfo.affected.has(noOf(rec))) add(noOf(rec), rec);
+      if (!simBaseRecs) simBaseRecs = recordsFromSheet(p, simInfo.baseSheet).records.filter(rec => simInfo.affected.has(noOf(rec)) && passesFilters(p, rec, cut));
+      for (const rec of simBaseRecs) {
+        let ok = true;
+        for (let i = 0; i <= depth && ok; i++) ok = itemKey(rec[rowFields[i]]) === itemKey(pathStack[i]);
+        if (ok) add(noOf(rec), negRec(rec));
+      }
+      // sin renglón cuando esa orden no mueve los valores de esta tabla (ej. producción en una tabla de pedidos)
+      const fieldsShown = new Set(valueList.map(v => v.field));
+      if (reuCols) { fieldsShown.add('Total de tallos 2'); fieldsShown.add('Total Tallos 1'); }
+      const moves = recs => [...fieldsShown].some(f => {
+        const by = new Map(); // por columna (una orden movida de semana suma 0 en total pero no en cada semana)
+        for (const rec of recs) { const k = colFields.length ? itemKey(rec[colFields[0]]) : ''; by.set(k, (by.get(k) || 0) + (Number(rec[f]) || 0)); }
+        return [...by.values()].some(x => Math.round(x) !== 0);
+      });
+      return [...groups.entries()].filter(([, recs]) => moves(recs)).sort((a, b) => a[0].localeCompare(b[0])).map(([no, recs]) => ({ label: `↳ ${simInfo.affected.get(no)}`, records: recs }));
+    };
     const walkTree = (node, depth) => {
       for (const ch of node.list) {
+        pathStack[depth] = ch.value;
+        pathStack.length = depth + 1;
         const isLeaf = depth === rowFields.length - 1;
         const open = !isLeaf && !isCollapsed(p, rowFields[depth], ch.value);
         const style = isLeaf ? { ...STYLE.item } : { ...STYLE.subtotal };
@@ -793,6 +854,13 @@
             });
           }
           rr++;
+        }
+        if (simInfo && depth >= 1 && !open && !valuesInRows && !rowFields.slice(0, depth + 1).includes('No.')) { // (con No. abierto la orden ya sale como renglón)
+          for (const x of simExtras(ch.records, depth)) {
+            put(rr, 0, x.label, indentStyle({ ...STYLE.item, italic: true }, depth + 1));
+            emitValues(x.records, { ...STYLE.item, italic: true });
+            rr++;
+          }
         }
         const blockTop = rr - 1; // (the flower's row: rr already moved past it)
         if (open) walkTree(ch, depth + 1);
@@ -908,7 +976,33 @@
     }
     return out;
   }
+  // sim.js: avisa qué hojas de tablas dinámicas se volvieron a dibujar (+/-, filtros, Corte Diario...) para
+  // volver a marcar los cambios de la simulación; lo que dibuja sim.js mismo va en silencio (quiet)
+  let quietDepth = 0, renderedSheets = null;
   function renderPivot(p) {
+    renderPivotCore(p);
+    if (quietDepth) return;
+    if (!renderedSheets) {
+      renderedSheets = new Set();
+      setTimeout(() => { const names = [...renderedSheets]; renderedSheets = null; window.dispatchEvent(new CustomEvent('mauri:pivot-rendered', { detail: { sheets: names } })); }, 0);
+    }
+    renderedSheets.add(p.sheet);
+  }
+  function quiet(fn) { quietDepth++; try { return fn(); } finally { quietDepth--; } }
+  // dibuja otra vez (sin avisar) las tablas de esas hojas con el origen que tenga el libro en este momento
+  function renderSheetsQuiet(names, raw) {
+    return quiet(() => {
+      const snap = snapCells(names);
+      rawSource = !!raw;
+      try {
+        dropSourceCache();
+        for (const p of pivots()) if (names.includes(p.sheet) && wb().sheets[p.sheet]) { try { renderPivotCore(p); } catch (err) { console.error('Tabla dinámica', p.name, err); } }
+      } finally { rawSource = false; }
+      dropSourceCache();
+      recalcOwn(snap);
+    });
+  }
+  function renderPivotCore(p) {
     const sheet = wb().sheets[p.sheet];
     if (!sheet) return;
     // this computer's previous view goes away first (it may have been bigger than the shared output,
@@ -2074,5 +2168,5 @@
     App().toast('Vista restablecida');
   }
 
-  window.MauriPivot = { resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
+  window.MauriPivot = { quiet, renderSheetsQuiet, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();

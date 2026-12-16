@@ -2324,7 +2324,7 @@
       if (reqBadge) cls.push('has-req');
       if (window.MauriWeeks && window.MauriWeeks.weekMismatch(activeSheet, r, c, sheet)) cls.push('wk-off'); // days don't add up to the week
       const simTitle = window.MauriSim ? window.MauriSim.cellTitle(activeSheet, coord) : ''; // sim.js: celda cambiada por la simulación
-      if (simTitle) cls.push('sim-cell');
+      if (simTitle) cls.push(simTitle.startsWith('Simulación · Nuevo') ? 'sim-cell sim-new' : 'sim-cell');
       tr += `<td data-coord="${coord}"${spanAttrs}${cls.length ? ` class="${cls.join(' ')}"` : ''}${simTitle ? ` title="${escapeHtml(simTitle)}"` : ''}${styleAttr}>${reqBadge}${escapeHtml(disp.text)}${afBtn}</td>`;
     }
     if (cw.rightPad > 0) tr += `<td class="h-spacer" style="width:${cw.rightPad}px"></td>`;

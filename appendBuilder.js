@@ -583,6 +583,7 @@ function reunionMins(reunionBook) {
 
 function buildAppendSheet(reunionBook, cosechaBook, rvpBook, extras = {}) {
   const rows = buildAppendRows(reunionBook, cosechaBook, rvpBook, extras);
+  if (typeof extras.editRows === 'function') extras.editRows(rows, COL); // simulación (/api/simular): filas extra, nunca se guarda
   const prev = rvpBook && rvpBook.sheets && rvpBook.sheets.Append;
   const templates = formulaTemplates(prev);
   const formulaCols = new Map(Object.keys(DEFAULT_FORMULAS).map(h => [COL[h], h]));

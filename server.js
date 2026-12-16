@@ -12,6 +12,7 @@ const AppendBuilder = require('./appendBuilder');
 const Presupuesto = require('./presupuesto');
 const Agente = require('./agente');
 const SimOps = require('./simOps');
+const simBase = { key: null, sheet: null, ppto: undefined, pptoSeq: 0 }; // Append sin simulación (/api/simular)
 const NeonStore = require('./neonStore');
 const SheetDelta = require('./sheetDelta');
 const ReunionRows = require('./reunionRows');
@@ -1864,6 +1865,8 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
 
   // Simulación (sim.js, solo en la PC que la pide): arma el Append con los pedidos simulados sobre una
   // copia de PegarData y lo regresa SIN guardarlo; las tablas dinámicas de esa página lo usan
+  //   también regresa (si la página no lo tiene ya) el Append armado igual pero SIN la simulación ("base"):
+  //   contra ese se comparan las tablas dinámicas, así solo se marca lo que cambió la simulación
   if (pathname === '/api/simular' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readRequestBody(req, 256 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Simulación inválida' }); }
@@ -1871,24 +1874,36 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
       const reunion = await loadWorkbook('reunion');
       const pd = reunion.sheets && reunion.sheets.PegarData;
       if (!pd) return sendJson(res, 400, { error: 'No está PegarData' });
-      const copy = { ...reunion, sheets: { ...reunion.sheets, PegarData: { ...pd, cells: { ...pd.cells } } } };
-      const cells = copy.sheets.PegarData.cells;
-      for (const op of Array.isArray(body.ops) ? body.ops.slice(0, 200) : []) {
-        if (!SimOps.isPedido(op)) continue;
+      // copia: solo las hojas que se tocan se copian (el libro real no cambia)
+      const copy = { ...reunion, sheets: { ...reunion.sheets } };
+      const copied = new Set();
+      const ops = (Array.isArray(body.ops) ? body.ops.slice(0, 200) : []).filter(op => SimOps.isPedido(op));
+      for (const op of ops) {
         for (const w of SimOps.resolve(copy, op)) {
-          if (w.hoja !== 'PegarData') continue;
+          const sh = copy.sheets[w.hoja];
+          if (!sh) continue;
+          if (!copied.has(w.hoja)) { copy.sheets[w.hoja] = { ...sh, cells: { ...sh.cells } }; copied.add(w.hoja); }
+          const cells = copy.sheets[w.hoja].cells;
           const next = { ...(cells[w.coord] || {}), v: w.valor };
           delete next.f;
           cells[w.coord] = next;
         }
       }
+      const prodOps = ops.filter(op => op.tipo === 'produccion');
       const cosecha = await loadWorkbook('cosecha');
       const rvp = await loadWorkbook('rvp');
       const presupuesto = presupuestoData ? { ppto: presupuestoData, homolog: homologOf(rvp) } : null;
-      const { sheet } = AppendBuilder.buildAppendSheet(copy, cosecha, rvp, presupuesto ? { presupuesto } : {});
+      const { sheet } = AppendBuilder.buildAppendSheet(copy, cosecha, rvp, { ...(presupuesto ? { presupuesto } : {}), ...(prodOps.length ? { editRows: (rows, COL) => SimOps.appendProduccion(rows, COL, prodOps) } : {}) });
       const prev = rvp.sheets && rvp.sheets.Append;
       if (prev && prev.colWidths) sheet.colWidths = { ...sheet.colWidths, ...prev.colWidths };
-      return sendJson(res, 200, { ok: true, sheet });
+      if (simBase.ppto !== presupuestoData) { simBase.ppto = presupuestoData; simBase.pptoSeq++; }
+      const baseKey = `${bookRev('reunion')}|${bookRev('cosecha')}|${bookRev('rvp')}|${simBase.pptoSeq}`;
+      if (body.baseKey === baseKey) return sendJson(res, 200, { ok: true, sheet, baseKey });
+      if (simBase.key !== baseKey) {
+        simBase.sheet = AppendBuilder.buildAppendSheet(reunion, cosecha, rvp, presupuesto ? { presupuesto } : {}).sheet;
+        simBase.key = baseKey;
+      }
+      return sendJson(res, 200, { ok: true, sheet, base: simBase.sheet, baseKey });
     } catch (error) {
       return sendJson(res, 400, { error: (error && error.message) || 'No se pudo simular' });
     }
