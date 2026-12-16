@@ -13,6 +13,7 @@
   const steps = [];   // [{ wb, label, ops: [paso de simOps.js | { tipo:'hoja', hoja, sheet }], hidden? }]
   const marks = new Map(); // `${wb}|${hoja}|${coord}` -> { wb, hoja, coord, sheetObj, real, antes, despues } (coord '*' = hoja entera)
   let appendStep = null; // paso oculto con el Append simulado (libro rvp)
+  const pivotMarks = new Map(); // `${hoja}|${coord}` -> { hoja, coord, antes, despues }: celdas de las tablas dinámicas (rvp) que cambió la simulación
   let lastErrors = [];
 
   // ---- el candado: ninguna escritura sale de esta pagina mientras se simula ----
@@ -119,7 +120,7 @@
   // ---- Append simulado: lo arma el servidor con los pedidos simulados (sin guardarlo) ----
   let appendTimer = null, appendSeq = 0;
   function pedidoOps() {
-    return steps.filter(s => s.wb === 'reunion').flatMap(s => s.ops).filter(op => op.tipo === 'pedido' || (op.tipo === 'celdas' && op.hoja === 'PegarData'));
+    return steps.filter(s => s.wb === 'reunion').flatMap(s => s.ops).filter(op => window.SimOps.isPedido(op));
   }
   function scheduleAppend() { clearTimeout(appendTimer); appendTimer = setTimeout(refreshAppend, 300); }
   async function refreshAppend() {
@@ -143,12 +144,69 @@
       if (book) { unapply(book, 'rvp'); applyAll(book, 'rvp'); afterAppend(book); }
     } catch (e) { app.toast('Simulación: no se pudo recalcular el Append', true); }
   }
+  // valores de las hojas (menos el Append) para comparar las tablas dinámicas real vs simulada
+  function snapValues(book) {
+    const out = new Map();
+    for (const [name, sheet] of Object.entries(book.sheets)) {
+      if (name === 'Append') continue;
+      for (const [coord, cell] of Object.entries(sheet.cells || {})) if (cell && cell.v !== undefined && cell.v !== null && cell.v !== '') out.set(name + '|' + coord, cell.v);
+    }
+    return out;
+  }
   function afterAppend(book) {
     const app = App();
-    if (app.getWorkbookKey() !== 'rvp' || app.getWorkbook() !== book) return; // al abrirlo, rvpsync.js refresca las dinámicas
-    app.recalcAndRender();
-    if (window.MauriPivot && window.MauriPivot.refreshAll) window.MauriPivot.refreshAll('Append');
+    if (app.getWorkbookKey() !== 'rvp' || app.getWorkbook() !== book) return; // al abrirlo se vuelve a llamar (mauri:workbook-switch)
+    const P = window.MauriPivot;
+    pivotMarks.clear();
+    if (P && P.refreshAll) {
+      // primero las dinámicas con el Append real (lo de antes), luego con el simulado: lo que cambió se marca
+      const m = marks.get(key('rvp', 'Append', '*'));
+      let before = null;
+      if (appendStep && m && m.real && book.sheets.Append === m.sheetObj) {
+        book.sheets.Append = m.real;
+        try { P.refreshAll('Append'); before = snapValues(book); } catch (e) { before = null; }
+        book.sheets.Append = m.sheetObj;
+      }
+      app.recalcAndRender();
+      P.refreshAll('Append');
+      if (before) {
+        const after = snapValues(book);
+        for (const k of new Set([...before.keys(), ...after.keys()])) {
+          const a = before.get(k), d = after.get(k);
+          if (a === d) continue;
+          const i = k.indexOf('|');
+          pivotMarks.set(k, { hoja: k.slice(0, i), coord: k.slice(i + 1), antes: shownV(a), despues: shownV(d) });
+        }
+      }
+    } else app.recalcAndRender();
+    app.render();
     renderBanner();
+    window.dispatchEvent(new CustomEvent('mauri:sim-pivots', { detail: pivotSummary() }));
+  }
+  const shownV = x => shown(x === undefined ? undefined : { v: x });
+  function pivotSummary() {
+    const porHoja = {};
+    for (const m of pivotMarks.values()) porHoja[m.hoja] = (porHoja[m.hoja] || 0) + 1;
+    return { total: pivotMarks.size, porHoja };
+  }
+  // texto de la fila (primera celda con texto a la izquierda) y del encabezado (arriba) de una celda de dinámica
+  function pivotLabel(hoja, coord) {
+    const sheet = App()?.getWorkbook()?.sheets[hoja];
+    const mm = /^([A-Z]+)(\d+)$/.exec(coord);
+    if (!sheet || !mm) return '';
+    const cells = sheet.cells || {};
+    const txt = c => { const x = cells[c] && cells[c].v; return typeof x === 'string' && x.trim() ? x.trim() : ''; };
+    const colNum = s => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n; };
+    const colStr = n => { let s = ''; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+    const row = +mm[2], col = colNum(mm[1]);
+    const left = r => { for (let cc = col - 1; cc >= 1; cc--) { const t = txt(colStr(cc) + r); if (t) return t; } return ''; };
+    const fila = left(row);
+    // encabezado: la fila "Etiquetas de fila" de esa tabla (semanas, fechas...)
+    let enc = '';
+    for (let rr = row - 1; rr >= Math.max(1, row - 400); rr--) {
+      if (/^(etiquetas de fila|row labels)$/i.test(left(rr))) { const x = cells[mm[1] + rr] && cells[mm[1] + rr].v; if (x !== undefined && x !== null && x !== '') enc = String(x).trim(); break; }
+    }
+    return [fila, enc].filter(Boolean).join(' · ');
   }
 
   // ---- letrero ----
@@ -165,7 +223,8 @@
     }
     banner.hidden = false;
     document.body.classList.add('sim-on');
-    const labels = visibleSteps().map(s => s.label).join(' · ');
+    const piv = pivotMarks.size && App()?.getWorkbookKey() === 'rvp' ? ` · Dinámicas: ${pivotMarks.size} celdas cambiadas (en naranja)` : '';
+    const labels = visibleSteps().map(s => s.label).join(' · ') + piv;
     banner.querySelector('.sim-labels').textContent = labels;
     banner.querySelector('.sim-labels').title = labels;
   }
@@ -173,14 +232,26 @@
   function showChanges() {
     const back = document.createElement('div');
     back.className = 'sim-modal-back no-print';
-    const list = [...marks.values()].filter(m => m.coord !== '*');
     const cur = App()?.getWorkbookKey();
+    // las celdas de este libro (en rvp, primero las de las tablas dinámicas); las de otro libro, en resumen por hoja
+    const own = [...marks.values()].filter(m => m.coord !== '*' && m.wb === cur);
+    const list = (cur === 'rvp' ? [...pivotMarks.values()].map(m => ({ ...m, wb: 'rvp', etiqueta: pivotLabel(m.hoja, m.coord) })) : []).concat(own);
+    const otros = new Map();
+    for (const m of marks.values()) {
+      if (m.coord === '*' || m.wb === cur) continue;
+      const k = m.wb + '|' + m.hoja;
+      const o = otros.get(k) || { wb: m.wb, hoja: m.hoja, n: 0, rows: new Set() };
+      o.n++; o.rows.add(+(/\d+$/.exec(m.coord) || [0])[0]);
+      otros.set(k, o);
+    }
+    const nombre = wb => (wb === 'rvp' ? 'Requerimiento Vs Proyeccion' : wb === 'reunion' ? 'Reunion 123' : wb);
+    const resumenOtros = [...otros.values()].map(o => { const r = [...o.rows].sort((x, y) => x - y); return `<div>• ${esc(nombre(o.wb))} · ${esc(o.hoja)}: ${o.n} celdas (${r.length === 1 ? 'fila ' + r[0] : 'filas ' + r[0] + '–' + r[r.length - 1]}); se ven al abrir ese libro</div>`; }).join('');
     const rows = list.map((m, i) =>
-      `<tr data-i="${i}"><td>${m.wb === cur ? '' : m.wb + ' · '}${esc(m.hoja)}!${m.coord}</td><td>${esc(m.antes)}</td><td><b>${esc(m.despues)}</b></td></tr>`).join('');
+      `<tr data-i="${i}"><td>${m.wb === cur ? '' : m.wb + ' · '}${esc(m.hoja)}!${m.coord}${m.etiqueta ? ` <small>${esc(m.etiqueta)}</small>` : ''}</td><td>${esc(m.antes)}</td><td><b>${esc(m.despues)}</b></td></tr>`).join('');
     const extra = appendStep ? '<div>• El Append (tablas dinámicas de Requerimiento Vs Proyeccion) incluye los pedidos simulados</div>' : '';
     const errs = lastErrors.length ? `<div class="sim-errs">${lastErrors.map(e => `<div>⚠ ${esc(e)}</div>`).join('')}</div>` : '';
     back.innerHTML = `<div class="sim-modal"><div class="sim-modal-head"><b>Cambios de la simulación</b><button type="button" data-close>✕</button></div>
-      <div class="sim-steps">${visibleSteps().map(s => `<div>• ${esc(s.label)}</div>`).join('')}${extra}${errs}</div>
+      <div class="sim-steps">${visibleSteps().map(s => `<div>• ${esc(s.label)}</div>`).join('')}${extra}${resumenOtros}${errs}</div>
       <div class="sim-table"><table><tr><th>Celda</th><th>Antes</th><th>Simulado</th></tr>${rows || '<tr><td colspan="3">Sin celdas cambiadas en los libros abiertos</td></tr>'}</table></div></div>`;
     back.addEventListener('click', e => {
       if (e.target === back || e.target.closest('[data-close]')) { back.remove(); return; }
@@ -198,6 +269,12 @@
     marks.clear();
     location.reload();
   }
+
+  // al abrir Requerimiento Vs Proyeccion en esta pestaña con una simulación: dinámicas y marcas otra vez
+  window.addEventListener('mauri:workbook-switch', () => setTimeout(() => {
+    const app = App();
+    if (steps.length && appendStep && app && app.getWorkbookKey() === 'rvp') afterAppend(app.getWorkbook());
+  }, 50));
 
   window.MauriSim = {
     active: () => steps.length > 0,
@@ -226,7 +303,7 @@
       }
       if (st.ops.length) steps.push(st);
       if (open) redraw(changes); else renderBanner();
-      if (st.ops.some(op => op.tipo === 'pedido' || (op.tipo === 'celdas' && op.hoja === 'PegarData'))) scheduleAppend();
+      if (st.ops.some(op => window.SimOps.isPedido(op))) scheduleAppend();
       const resumen = [];
       if (book && open) for (const w of watched) {
         const c = book.sheets[w.hoja].cells[w.coord];
@@ -238,6 +315,7 @@
     changes: () => [...marks.values()].filter(m => m.coord !== '*').map(({ wb, hoja, coord, antes, despues }) => ({ wb, hoja, coord, antes, despues })),
     errors: () => lastErrors.slice(),
     restore,
+    pivotChanges: () => [...pivotMarks.values()].map(m => ({ ...m, etiqueta: pivotLabel(m.hoja, m.coord) })),
     // ganchos de app.js / rvpsync.js
     prepare: (book, wb) => reapply(book, wb),
     beforeRemote: (book, wb) => (steps.length ? unapply(book, wb) : []),
@@ -246,8 +324,9 @@
     // el Append real cambió (otros pedidos): el simulado se vuelve a armar sobre él
     onRealAppend: () => { if (appendStep) scheduleAppend(); },
     cellTitle(hoja, coord) {
-      if (!marks.size) return '';
-      const m = marks.get(key(App()?.getWorkbookKey(), hoja, coord));
+      if (!marks.size && !pivotMarks.size) return '';
+      const wb = App()?.getWorkbookKey();
+      const m = marks.get(key(wb, hoja, coord)) || (wb === 'rvp' ? pivotMarks.get(hoja + '|' + coord) : null);
       return m ? `Simulación · Antes: ${m.antes} / Simulado: ${m.despues}` : '';
     },
     renderBanner

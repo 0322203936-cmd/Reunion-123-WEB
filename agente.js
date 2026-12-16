@@ -203,7 +203,7 @@ const TOOLS = [
   },
   {
     name: 'simular',
-    description: 'Crea una SIMULACIÓN en la pantalla del usuario (solo en su PC, nunca se guarda; se quita con Restaurar o recargando). Úsala cuando pidan simular, "qué pasa si", agregar un pedido/estimado o producción para ver si queda en rojo. Tipos de paso: "pedido" = pedido nuevo de cliente (Requerimiento): agrega una fila a PegarData con flor, color (opcional), fecha de producción y tallos; sube el Req de Reunion y entra al Append/tablas dinámicas. "reunion" = cambia una celda de la hoja Reunion de una flor: columna Inv (sin fecha = inventario B), Min, o Cor/Bot/Req/Fal/Inv de una fecha; usa "sumar" para agregar o "valor" para poner. Producción/corte extra = reunion columna Cor con sumar. "celdas" = celdas exactas (libro, hoja, {coord: valor}). Si no está claro si es pedido o producción, o la fecha/semana, PREGUNTA antes. Las fechas van en AAAA-MM-DD; una semana es de sábado a viernes: si dan solo la semana, pregunta el día o usa el sábado y dilo.',
+    description: 'Crea una SIMULACIÓN en la pantalla del usuario (solo en su PC, nunca se guarda; se quita con Restaurar o recargando). Úsala cuando pidan simular, "qué pasa si", agregar un pedido/estimado o producción para ver si queda en rojo. Tipos de paso: "pedido" = pedido nuevo de cliente (Requerimiento): agrega una fila a PegarData con flor, color (opcional), fecha (o semana) de producción y tallos; sube el Req de Reunion y entra al Append/tablas dinámicas. "bouquet" = pedido de un BOUQUET o producto armado por CAJAS (ej. "150 cajas de BQ WILD MIX GF"): da la descripcion (columna Descripcion de PegarData, ej. BQ WILD MIX GF), las cajas y la fecha o semana; copia las flores de un pedido real con esa descripción (mismos tallos por caja) — úsalo siempre que hablen de cajas de un bouquet, nunca lo partas tú en pedidos sueltos. "reunion" = cambia una celda de la hoja Reunion de una flor: columna Inv (sin fecha = inventario B), Min, o Cor/Bot/Req/Fal/Inv de una fecha; usa "sumar" para agregar o "valor" para poner. Producción/corte extra = reunion columna Cor con sumar. "celdas" = celdas exactas (libro, hoja, {coord: valor}). Si no está claro si es pedido o producción, o la fecha/semana, PREGUNTA antes. Las fechas van en AAAA-MM-DD; si dan solo la semana usa "semana" (número; semanas de sábado a viernes) y se toma la fecha de producción que usan los pedidos reales de esa semana (o el lunes).',
     input_schema: {
       type: 'object',
       properties: {
@@ -213,7 +213,10 @@ const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              tipo: { type: 'string', enum: ['pedido', 'reunion', 'celdas'] },
+              tipo: { type: 'string', enum: ['pedido', 'bouquet', 'reunion', 'celdas'] },
+              descripcion: { type: 'string', description: 'bouquet: Descripcion de PegarData, ej. BQ WILD MIX GF' },
+              cajas: { type: 'number', description: 'bouquet: número de cajas' },
+              semana: { type: 'number', description: 'semana de producción (en vez de fecha)' },
               flor: { type: 'string' },
               color: { type: 'string' },
               fecha: { type: 'string', description: 'AAAA-MM-DD' },
@@ -397,10 +400,14 @@ async function simular(input, ctx) {
       const at = w => (writes.find(x => x.coord.startsWith(w)) || {}).valor;
       r.hecho = `Pedido nuevo en PegarData: ${at('E')} ${at('F') || ''}, fecha ${SimOps.serialToIso(at('O'))}, ${at('N')} tallos${op.estimado ? ' (estimado)' : ''}`;
       if (!op.color) r.nota = `Sin color: se tomó el color "${String(at('F') || '').trim()}" de un pedido real de esa flor`;
+    } else if (op.tipo === 'bouquet') {
+      const d = SimOps.describeBouquet(book, op);
+      r.hecho = `Bouquet ${op.descripcion} × ${d.cajas} cajas, fecha de producción ${d.fecha} (semana ${d.semana})${op.estimado ? ', estimado' : ''}: ${d.flores.length} filas nuevas en PegarData copiadas del pedido "${d.pedidoModelo}", ${d.totalTallos} tallos en total`;
+      r.flores = d.flores;
     } else r.hecho = writes.map(w => `${w.hoja}!${w.coord} = ${w.valor}`).join(', ');
     const antes = SimOps.watch(book, op).map(w => ({ dato: w.etiqueta, antes: ((book.sheets[w.hoja].cells || {})[w.coord] || {}).v }));
     if (antes.length) r.reunion_antes = antes;
-    else if (op.tipo === 'pedido') r.nota = (r.nota ? r.nota + '. ' : '') + 'Esa fecha no está en la hoja Reunion: el efecto se ve en el Append / tablas dinámicas de Requerimiento Vs Proyeccion';
+    else if (op.tipo === 'pedido' || op.tipo === 'bouquet') r.nota = (r.nota ? r.nota + '. ' : '') + 'Esa fecha no está en la hoja Reunion: el efecto se ve en el Append / tablas dinámicas de Requerimiento Vs Proyeccion';
     resultado.push(r);
     if (!porLibro.has(libro)) porLibro.set(libro, []);
     porLibro.get(libro).push(op);
@@ -408,7 +415,7 @@ async function simular(input, ctx) {
   for (const [wb, ops] of porLibro) (ctx.acciones || []).push({ tipo: 'simular', wb, label: String(input.descripcion || 'Simulación').slice(0, 120), ops });
   return {
     pasos: resultado,
-    nota: porLibro.size ? 'La página aplicará la simulación en la pantalla del usuario y le mostrará el antes/después exacto (Req, Fal, etc.). No inventes los valores después: explica qué se simuló, menciona los valores de antes y dile que lo revise en pantalla (marcado en naranja; botón Ver cambios / Restaurar).' : 'No se aplicó nada: corrige los pasos con error o pregunta al usuario.'
+    nota: porLibro.size ? 'La página aplicará la simulación en la pantalla del usuario y le mostrará el antes/después exacto (Req, Fal, etc.); en Requerimiento Vs Proyeccion las celdas de las tablas dinámicas que cambien salen marcadas en naranja. No inventes los valores después: explica qué se simuló, menciona los valores de antes y dile que lo revise en pantalla (marcado en naranja; botón Ver cambios / Restaurar).' : 'No se aplicó nada: corrige los pasos con error o pregunta al usuario.'
   };
 }
 
@@ -444,7 +451,7 @@ async function crearDashboard(input, ctx) {
 const SYSTEM = `Eres el asistente de los libros de planeación de flores de la empresa: "Reunion 123" (libro reunion) y "Requerimiento Vs Proyeccion" (libro rvp). Contestas en español, claro y breve, con los números exactos que leas en las herramientas. Nunca inventes números: si no lo encontraste, dilo.
 
 No puedes cambiar los datos reales (celdas, fórmulas, nombres, botones). Si te piden un cambio real, explica qué habría que cambiar y dónde, para que el usuario lo haga.
-SÍ puedes hacer SIMULACIONES con la herramienta "simular": cambios que solo se ven en la pantalla de ese usuario y nunca se guardan (ej. "simula un pedido de 1,000 MATRICARIA el sábado" para ver si queda en rojo). Pedido / estimado de cliente = tipo "pedido"; producción o corte extra = tipo "reunion" columna Cor. Si no queda claro si es pedido o producción, o qué fecha, pregunta primero. Varias simulaciones se acumulan; "quitar_simulacion" las borra todas.
+SÍ puedes hacer SIMULACIONES con la herramienta "simular": cambios que solo se ven en la pantalla de ese usuario y nunca se guardan (ej. "simula un pedido de 1,000 MATRICARIA el sábado" para ver si queda en rojo). Pedido / estimado de cliente = tipo "pedido"; cajas de un bouquet o producto armado (ej. "150 cajas BQ WILD MIX GF semana 52") = tipo "bouquet"; producción o corte extra = tipo "reunion" columna Cor. Si no queda claro si es pedido o producción, o qué fecha, pregunta primero. Varias simulaciones se acumulan; "quitar_simulacion" las borra todas.
 SÍ puedes crear DASHBOARDS con "crear_dashboard" (ventana encima de la hoja, se guarda en la PC del usuario y se recalcula solo). Para Requerimiento vs Proyección usa la hoja Append de rvp: valor "dif" (= Total Tallos 1 - Total de tallos 2, igual que sus tablas dinámicas; negativo = falta), Total Tallos 1 = proyección/corte/inventario, Total de tallos 2 = pedidos; agrupa por "Semana Prod", "Flor General (Formula)", "STATUS", "Distribuidor"... Pocos widgets claros (3-6) es mejor que muchos.
 
 Lo que sabes de los libros (confírmalo con listar_hojas si dudas):

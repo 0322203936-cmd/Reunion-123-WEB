@@ -5505,6 +5505,25 @@
       storeConvs([entry, ...arr.filter(c => c.id !== convId)]);
     }
     // lo que pidió el asistente: simulaciones (sim.js) y dashboards (dashboard.js), solo en esta pantalla
+    // cuando sim.js termina de recalcular las dinamicas con el pedido simulado: que celdas cambiaron
+    let pivotNotePending = false;
+    window.addEventListener('mauri:sim-pivots', e => {
+      if (!pivotNotePending || !window.MauriSim) return;
+      const last = history[history.length - 1];
+      if (!last || last.role !== 'assistant') return;
+      pivotNotePending = false;
+      const fmt = x => (x == null || x === '' ? '—' : String(x));
+      const d = e.detail || {};
+      const ch = window.MauriSim.pivotChanges();
+      const lines = ['', `**Tablas dinámicas:** ${d.total || 0} celdas cambiaron${d.total ? ' (' + Object.entries(d.porHoja).map(([h, n]) => h + ': ' + n).join(', ') + ')' : ''}. Están marcadas en naranja; **Ver cambios** las lista todas.`];
+      if (ch.length) {
+        lines.push('', '| Tabla · celda | Fila · columna | Antes | Simulado |', '|---|---|---|---|');
+        for (const m of ch.slice(0, 12)) lines.push(`| ${m.hoja}!${m.coord} | ${m.etiqueta || ''} | ${fmt(m.antes)} | **${fmt(m.despues)}** |`);
+        if (ch.length > 12) lines.push('', `…y ${ch.length - 12} más en Ver cambios.`);
+      }
+      last.text += '\n' + lines.join('\n');
+      save(); render();
+    });
     function applyAgenteAcciones(acciones) {
       if (!acciones.length) return '';
       const fmt = x => (typeof x === 'number' ? x.toLocaleString('es-MX', { maximumFractionDigits: 2 }) : (x == null || x === '' ? '—' : String(x)));
@@ -5523,8 +5542,11 @@
         if (r.resumen.length) {
           lines.push('', '| Dato | Antes | Simulado |', '|---|---|---|');
           for (const x of r.resumen) lines.push(`| ${x.etiqueta} | ${fmt(x.antes)} | **${fmt(x.despues)}** |`);
-        } else if (r.libroCerrado || a.wb !== WB_KEY) lines.push(`Se ve al abrir ${a.wb === 'rvp' ? 'Requerimiento Vs Proyeccion' : 'Reunion 123'}.`);
-        if (a.ops.some(op => op.tipo === 'pedido')) lines.push('', 'Las tablas dinámicas de Requerimiento Vs Proyeccion también incluyen el pedido simulado.');
+        } else if (r.libroCerrado || a.wb !== WB_KEY) lines.push(`Lo de ${a.wb === 'rvp' ? 'Requerimiento Vs Proyeccion' : 'Reunion 123 (Req, Fal)'} se ve al abrir ese libro en esta pestaña.`);
+        if (a.ops.some(op => window.SimOps && window.SimOps.isPedido(op))) {
+          pivotNotePending = WB_KEY === 'rvp';
+          lines.push('', WB_KEY === 'rvp' ? 'Las tablas dinámicas se están recalculando con el pedido simulado; las celdas que cambien saldrán en naranja.' : 'Las tablas dinámicas de Requerimiento Vs Proyeccion también incluyen el pedido simulado: ábrelo para verlas marcadas en naranja.');
+        }
         for (const e of r.errores) lines.push(`⚠ ${e}`);
         out.push(lines.join('\n'));
       }

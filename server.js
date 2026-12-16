@@ -1874,7 +1874,7 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
       const copy = { ...reunion, sheets: { ...reunion.sheets, PegarData: { ...pd, cells: { ...pd.cells } } } };
       const cells = copy.sheets.PegarData.cells;
       for (const op of Array.isArray(body.ops) ? body.ops.slice(0, 200) : []) {
-        if (!op || (op.tipo !== 'pedido' && !(op.tipo === 'celdas' && op.hoja === 'PegarData'))) continue;
+        if (!SimOps.isPedido(op)) continue;
         for (const w of SimOps.resolve(copy, op)) {
           if (w.hoja !== 'PegarData') continue;
           const next = { ...(cells[w.coord] || {}), v: w.valor };
