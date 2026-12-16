@@ -5391,12 +5391,17 @@
 
   // ---------- Asistente: icono de chat (solo lectura, server.js /api/agente + agente.js) ----------
   (function setupAgente() {
-    const PASS_KEY = 'reunion123_agente_pass';
-    const HIST_KEY = 'reunion123_agente_hist';
-    let history = [];
-    try { history = JSON.parse(sessionStorage.getItem(HIST_KEY) || '[]'); } catch (e) { history = []; }
+    // conversaciones y dashboards se guardan en ESTA PC (localStorage); nadie más los ve
+    const CONV_KEY = 'reunion123_agente_convs';
+    const CUR_KEY = 'reunion123_agente_conv_actual';
+    const MAX_CONVS = 30;
+    const loadConvs = () => { try { return JSON.parse(localStorage.getItem(CONV_KEY) || '[]'); } catch (e) { return []; } };
+    const storeConvs = arr => { try { localStorage.setItem(CONV_KEY, JSON.stringify(arr.slice(0, MAX_CONVS))); } catch (e) { /* lleno */ } };
+    let convId = sessionStorage.getItem(CUR_KEY) || null;
+    let history = (convId && (loadConvs().find(c => c.id === convId) || {}).history) || [];
     let busy = false;
     let info = null;
+    let tab = 'chat';
 
     const fab = document.createElement('button');
     fab.className = 'agente-fab no-print';
@@ -5408,13 +5413,16 @@
     panel.hidden = true;
     panel.innerHTML = `
       <div class="agente-head"><span>Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Nueva conversación">Nueva</button><button type="button" data-close title="Cerrar">✕</button></span></div>
+      <div class="agente-tabs"><button type="button" data-tab="chat" class="active">Chat</button><button type="button" data-tab="convs">Conversaciones</button><button type="button" data-tab="dash">Dashboards</button></div>
       <div class="agente-msgs"></div>
+      <div class="agente-list" hidden></div>
       <form class="agente-form">
-        <div class="agente-row"><textarea rows="2" placeholder="Pregunta sobre Reunion o Requerimiento Vs Proyeccion…"></textarea><button type="submit">Enviar</button></div>
+        <div class="agente-row"><textarea rows="2" placeholder="Pregunta, pide una simulación o un dashboard…"></textarea><button type="submit">Enviar</button></div>
       </form>`;
     document.body.appendChild(fab);
     document.body.appendChild(panel);
     const msgs = panel.querySelector('.agente-msgs');
+    const listEl = panel.querySelector('.agente-list');
     const form = panel.querySelector('form');
     const input = panel.querySelector('textarea');
 
@@ -5445,8 +5453,15 @@
       }
       return out.join('');
     }
+    const fecha = iso => { try { return new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
     function render() {
-      msgs.innerHTML = history.length ? '' : '<div class="agente-empty">Pregúntame por inventario, pedidos, requerimiento, presupuesto o por qué algo no cuadra.<br><br>Ej.: “¿Cuánto inventario hay de ASTER MATSUMOTO?”</div>';
+      panel.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      msgs.hidden = tab !== 'chat';
+      form.hidden = tab !== 'chat';
+      listEl.hidden = tab === 'chat';
+      if (tab === 'convs') return renderConvs();
+      if (tab === 'dash') return renderDashes();
+      msgs.innerHTML = history.length ? '' : '<div class="agente-empty">Pregúntame por inventario, pedidos, requerimiento o presupuesto, pídeme una <b>simulación</b> (“simula 1,000 de MATRICARIA el sábado”) o un <b>dashboard</b> (“créame un dashboard de faltantes por semana”).</div>';
       for (const m of history) {
         const div = document.createElement('div');
         div.className = 'agente-msg ' + (m.role === 'user' ? 'agente-user' : m.error ? 'agente-bot agente-error' : 'agente-bot');
@@ -5456,13 +5471,51 @@
       if (busy) { const d = document.createElement('div'); d.className = 'agente-msg agente-bot agente-wait'; d.innerHTML = '<span></span><span></span><span></span>'; msgs.appendChild(d); }
       msgs.scrollTop = msgs.scrollHeight;
     }
-    function save() { try { sessionStorage.setItem(HIST_KEY, JSON.stringify(history.slice(-30))); } catch (e) { /* lleno */ } }
-    // simulaciones que pidió el asistente (sim.js): se aplican en esta pantalla y se resume el antes/después
+    function renderConvs() {
+      const arr = loadConvs();
+      listEl.innerHTML = arr.length ? arr.map(c => `<div class="agente-item${c.id === convId ? ' current' : ''}" data-id="${c.id}"><div class="agente-item-main" data-open><div class="agente-item-t">${escapeHtml(c.titulo)}</div><div class="agente-item-d">${fecha(c.fecha)} · ${c.history.length} mensajes</div></div><button type="button" data-del title="Borrar">🗑</button></div>`).join('')
+        : '<div class="agente-empty">Aún no hay conversaciones guardadas en esta PC.</div>';
+    }
+    function renderDashes() {
+      const arr = window.MauriDash ? window.MauriDash.list() : [];
+      listEl.innerHTML = arr.length ? arr.map(d => `<div class="agente-item" data-id="${d.id}"><div class="agente-item-main" data-open><div class="agente-item-t">${escapeHtml(d.titulo)}</div><div class="agente-item-d">${fecha(d.actualizado || d.creado)} · ${(d.spec.widgets || []).length} widgets</div></div><button type="button" data-ren title="Cambiar nombre">✎</button><button type="button" data-del title="Borrar">🗑</button></div>`).join('')
+        : '<div class="agente-empty">Aún no hay dashboards en esta PC. Pídele uno al asistente en el Chat.</div>';
+    }
+    listEl.addEventListener('click', e => {
+      const item = e.target.closest('.agente-item');
+      if (!item) return;
+      const id = item.dataset.id;
+      if (tab === 'convs') {
+        if (e.target.closest('[data-del]')) { if (confirm('¿Borrar esta conversación de esta PC?')) { storeConvs(loadConvs().filter(c => c.id !== id)); if (id === convId) { convId = null; history = []; sessionStorage.removeItem(CUR_KEY); } renderConvs(); } return; }
+        if (busy) return;
+        const c = loadConvs().find(x => x.id === id);
+        if (c) { convId = c.id; history = c.history; sessionStorage.setItem(CUR_KEY, convId); tab = 'chat'; render(); input.focus(); }
+        return;
+      }
+      if (e.target.closest('[data-del]')) { if (confirm('¿Borrar este dashboard de esta PC?')) { window.MauriDash.remove(id); renderDashes(); } return; }
+      if (e.target.closest('[data-ren]')) { const d = window.MauriDash.list().find(x => x.id === id); const t = d && prompt('Nombre del dashboard', d.titulo); if (t && t.trim()) { window.MauriDash.rename(id, t.trim()); renderDashes(); } return; }
+      window.MauriDash.openSaved(id);
+    });
+    function save() {
+      if (!history.length) return;
+      const arr = loadConvs();
+      if (!convId) { convId = 'c' + Date.now().toString(36); sessionStorage.setItem(CUR_KEY, convId); }
+      const first = history.find(m => m.role === 'user');
+      const entry = { id: convId, titulo: first ? first.text.slice(0, 80) : 'Conversación', fecha: new Date().toISOString(), history: history.slice(-40) };
+      storeConvs([entry, ...arr.filter(c => c.id !== convId)]);
+    }
+    // lo que pidió el asistente: simulaciones (sim.js) y dashboards (dashboard.js), solo en esta pantalla
     function applyAgenteAcciones(acciones) {
-      if (!window.MauriSim || !acciones.length) return '';
+      if (!acciones.length) return '';
       const fmt = x => (typeof x === 'number' ? x.toLocaleString('es-MX', { maximumFractionDigits: 2 }) : (x == null || x === '' ? '—' : String(x)));
       const out = [];
       for (const a of acciones) {
+        if (a.tipo === 'dashboard' && window.MauriDash) {
+          window.MauriDash.fromAgent(a.spec, a.reemplazar);
+          out.push(`**Dashboard ${a.reemplazar ? 'actualizado' : 'abierto'}:** ${a.spec.titulo}. Queda guardado en esta PC (pestaña Dashboards) y se recalcula solo.`);
+          continue;
+        }
+        if (!window.MauriSim) continue;
         if (a.tipo === 'restaurar') { setTimeout(() => window.MauriSim.restore(), 400); out.push('Volviendo a los datos reales…'); continue; }
         if (a.tipo !== 'simular') continue;
         const r = window.MauriSim.addStep({ wb: a.wb, label: a.label, ops: a.ops });
@@ -5483,45 +5536,36 @@
       render();
       input.focus();
       try { info = await (await fetch('/api/agente', { cache: 'no-store' })).json(); } catch (e) { info = null; }
-      if (info && info.enabled === false && !history.length) msgs.innerHTML = '<div class="agente-empty">El asistente no está configurado (falta la clave de la API en el servidor).</div>';
+      if (info && info.enabled === false && !history.length && tab === 'chat') msgs.innerHTML = '<div class="agente-empty">El asistente no está configurado (falta la clave de la API en el servidor).</div>';
     }
-    fab.addEventListener('click', () => (panel.hidden ? open() : (panel.hidden = true, fab.classList.remove('agente-open'))));
-    panel.querySelector('[data-close]').addEventListener('click', () => { panel.hidden = true; fab.classList.remove('agente-open'); });
-    panel.querySelector('[data-new]').addEventListener('click', () => { if (busy) return; history = []; save(); render(); input.focus(); });
+    const hide = () => { panel.hidden = true; fab.classList.remove('agente-open'); };
+    fab.addEventListener('click', () => (panel.hidden ? open() : hide()));
+    panel.querySelector('[data-close]').addEventListener('click', hide);
+    panel.querySelector('[data-new]').addEventListener('click', () => { if (busy) return; convId = null; sessionStorage.removeItem(CUR_KEY); history = []; tab = 'chat'; render(); input.focus(); });
+    panel.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render(); if (tab === 'chat') input.focus(); }));
     // que las teclas del chat no lleguen a la hoja
     panel.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.target === input && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
-      if (e.key === 'Escape') { panel.hidden = true; fab.classList.remove('agente-open'); }
+      if (e.key === 'Escape') hide();
     });
     ['keyup', 'keypress', 'paste', 'copy', 'cut', 'mousedown'].forEach(t => panel.addEventListener(t, e => e.stopPropagation()));
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text || busy) return;
-      // la contraseña no vive en el panel: se pide en una ventanita una vez por pestaña
-      let password = sessionStorage.getItem(PASS_KEY) || '';
-      if (!password && !(info && info.passwordRequired === false)) {
-        const typed = await askInventarioPassword('Asistente', '/api/agente');
-        if (typed === null) { input.focus(); return; }
-        password = typed;
-        if (password) sessionStorage.setItem(PASS_KEY, password);
-      }
       history.push({ role: 'user', text });
       input.value = '';
       busy = true; render(); save();
       try {
+        const openDash = window.MauriDash ? window.MauriDash.openSpec() : null;
         const response = await fetch('/api/agente', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Inventario-Password': encodeURIComponent(password) },
-          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [] } })
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [], dashboard: openDash ? openDash.spec : null } })
         });
         const data = await response.json().catch(() => ({}));
-        if (response.status === 401) {
-          sessionStorage.removeItem(PASS_KEY);
-          history.pop(); input.value = text;
-          history.push({ role: 'assistant', text: 'Contraseña incorrecta. Dale Enviar otra vez para escribirla de nuevo.', error: true });
-        } else if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
+        if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
         else {
           const extra = applyAgenteAcciones(data.acciones || []);
           history.push({ role: 'assistant', text: extra ? `${data.text}\n\n${extra}` : data.text });

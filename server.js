@@ -1819,13 +1819,13 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
     return sendJson(res, 200, await resetWorkbook(key));
   }
 
-  // Asistente (icono de chat): solo lectura de Reunion y Requerimiento Vs Proyeccion (agente.js).
-  // Pide la misma contraseña que Actualizar Inventario; necesita ANTHROPIC_API_KEY en .env.
+  // Asistente (icono de chat): lee Reunion y Requerimiento Vs Proyeccion, simula y arma dashboards que
+  // solo viven en la PC de quien pregunta (agente.js). Lo usan todos, sin contraseña: el gasto lo cuida
+  // el tope diario de agente.js. Necesita ANTHROPIC_API_KEY en .env.
   if (pathname === '/api/agente' && req.method === 'GET') {
-    return sendJson(res, 200, { enabled: Agente.enabled(), passwordRequired: !!INVENTARIO_PASSWORD });
+    return sendJson(res, 200, { enabled: Agente.enabled(), passwordRequired: false });
   }
   if (pathname === '/api/agente' && req.method === 'POST') {
-    if (!inventarioPasswordOk(req)) return rejectInventarioPassword(res);
     let body;
     try { body = JSON.parse(await readRequestBody(req, 1024 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Pregunta inválida' }); }
     try {
@@ -1834,7 +1834,8 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
         view: body.view && typeof body.view === 'object' ? {
           libro: String(body.view.libro || ''),
           hoja: String(body.view.hoja || ''),
-          simulacion: Array.isArray(body.view.simulacion) ? body.view.simulacion.slice(0, 20).map(x => String(x).slice(0, 150)) : []
+          simulacion: Array.isArray(body.view.simulacion) ? body.view.simulacion.slice(0, 20).map(x => String(x).slice(0, 150)) : [],
+          dashboard: body.view.dashboard && typeof body.view.dashboard === 'object' && JSON.stringify(body.view.dashboard).length < 20000 ? body.view.dashboard : null
         } : null,
         status: async () => {
           const reunion = await loadWorkbook('reunion');

@@ -9,6 +9,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const fs = require('fs');
 const path = require('path');
 const SimOps = require('./simOps');
+const DashOps = require('./dashOps');
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = 'claude-sonnet-5-5';
@@ -18,8 +19,8 @@ const RESULT_MAX_CHARS = 24000;
 const BOOKS = { reunion: 'Reunion 123', rvp: 'Requerimiento Vs Proyeccion' };
 
 // ---------- gasto: tope diario y por pregunta, registro en data/agente_gasto.json ----------
-const DAILY_LIMIT_USD = 0.25;
-const QUESTION_LIMIT_USD = 0.15;
+const DAILY_LIMIT_USD = 1.00;
+const QUESTION_LIMIT_USD = 0.25;
 const LEDGER_FILE = path.join(__dirname, 'data', 'agente_gasto.json');
 // dólares por millón de tokens: entrada, salida, escribir caché (5 min = 1.25x), leer caché
 const PRICES = {
@@ -235,6 +236,39 @@ const TOOLS = [
     }
   },
   {
+    name: 'crear_dashboard',
+    description: 'Crea (o cambia) un DASHBOARD que se abre en una ventana encima de la hoja del usuario y se guarda en su PC para volver a abrirlo sin costo; se recalcula solo con los datos de cada momento. Es una receta: cada widget dice qué hoja, filtros, agrupación y valores calcular. Tipos: numero (cifras grandes), tabla, barras, lineas, texto. Revisa antes los encabezados con listar_hojas. Para cambiar el dashboard que el usuario tiene abierto usa reemplazar_abierto=true y manda la receta completa (la que te llega en el contexto, con tus cambios). Máximo 12 widgets.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string' },
+        reemplazar_abierto: { type: 'boolean' },
+        widgets: { type: 'array', items: {
+            type: 'object',
+            properties: {
+              tipo: { type: 'string', enum: ['numero', 'tabla', 'barras', 'lineas', 'texto'] },
+              titulo: { type: 'string' },
+              libro: { type: 'string', enum: Object.keys(BOOKS) },
+              hoja: { type: 'string' },
+              filtros: { type: 'array', items: { type: 'object', properties: { columna: { type: 'string' }, op: { type: 'string', enum: ['igual', 'distinto', 'contiene', 'en', 'mayor', 'menor', 'vacio', 'no_vacio'] }, valor: {} }, required: ['columna'], additionalProperties: false } },
+              agrupar_por: { type: 'array', items: { type: 'string' }, description: 'Eje horizontal (gráficas) o filas (tabla); hasta 3 columnas' },
+              series_por: { type: 'string', description: 'Solo barras/lineas: una serie por cada valor de esta columna (máx. 8, el resto en "Otros"); usa un solo valor' },
+              valores: { type: 'array', items: { type: 'object', properties: { columna: { type: 'string', description: 'Columna numérica, o "dif" en el Append (= Total Tallos 1 - Total de tallos 2, lo que usan sus tablas dinámicas). Sin columna = contar filas' }, calculo: { type: 'string', enum: ['suma', 'conteo', 'promedio', 'min', 'max'] }, nombre: { type: 'string' } }, additionalProperties: false } },
+              orden: { type: 'string', enum: ['etiqueta', 'valor_desc', 'valor_asc'] },
+              limite: { type: 'number' },
+              ancho: { type: 'number', enum: [1, 2], description: '2 = todo el ancho' },
+              texto: { type: 'string', description: 'Solo tipo texto' },
+              fila_encabezado: { type: 'number' }
+            },
+            required: ['tipo'],
+            additionalProperties: false
+          } }
+      },
+      required: ['titulo', 'widgets'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'quitar_simulacion',
     description: 'Quita la simulación de la pantalla del usuario (como el botón Restaurar): vuelve a los datos reales.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false }
@@ -255,6 +289,7 @@ async function runTool(name, input, ctx) {
   if (name === 'estado_actualizaciones') return { ...(await ctx.status()), gasto_asistente: gasto() };
   if (name === 'quitar_simulacion') { (ctx.acciones || []).push({ tipo: 'restaurar' }); return { ok: true, nota: 'La página volverá a los datos reales.' }; }
   if (name === 'simular') return simular(input, ctx);
+  if (name === 'crear_dashboard') return crearDashboard(input, ctx);
   const libro = input.libro;
   if (!BOOKS[libro]) throw new Error('Libro desconocido');
   const book = await ctx.loadBook(libro);
@@ -377,11 +412,40 @@ async function simular(input, ctx) {
   };
 }
 
+// ---------- dashboards: se revisan aquí (mismos cálculos que la página, dashOps.js) ----------
+async function crearDashboard(input, ctx) {
+  const spec = { titulo: String(input.titulo || 'Dashboard').slice(0, 100), widgets: Array.isArray(input.widgets) ? input.widgets : [] };
+  DashOps.validateSpec(spec);
+  const books = {};
+  for (const w of spec.widgets) {
+    if (w.tipo === 'texto') continue;
+    if (!BOOKS[w.libro]) throw new Error(`Widget "${w.titulo || w.tipo}": libro desconocido`);
+    if (!books[w.libro]) books[w.libro] = await ctx.loadBook(w.libro);
+    const real = Object.keys(books[w.libro].sheets || {}).find(n => norm(n) === norm(w.hoja));
+    if (real) w.hoja = real; // el nombre exacto, para la página
+  }
+  const sheetOfFn = (libro, hoja) => sheetOf(books[libro], hoja);
+  const revision = [];
+  let errores = 0;
+  for (const w of spec.widgets) {
+    try {
+      const r = DashOps.computeWidget(w, sheetOfFn);
+      if (r.tipo === 'numero') revision.push({ widget: w.titulo || w.tipo, valores: r.valores });
+      else if (r.tipo === 'texto') revision.push({ widget: w.titulo || 'texto', ok: true });
+      else revision.push({ widget: w.titulo || w.tipo, series: r.series, filas: r.filas.length, primeras: r.filas.slice(0, 6), recortado: r.recortado });
+    } catch (e) { errores++; revision.push({ widget: w.titulo || w.tipo, error: e.message }); }
+  }
+  if (errores) return { creado: false, revision, nota: 'Corrige los widgets con error y vuelve a llamar crear_dashboard.' };
+  (ctx.acciones || []).push({ tipo: 'dashboard', spec, reemplazar: !!input.reemplazar_abierto });
+  return { creado: true, revision, nota: 'El dashboard se abrirá en la pantalla del usuario y quedará guardado en su PC (pestaña Dashboards del asistente). Revisa que los números tengan sentido; si algo sale en 0 o vacío, revisa filtros/columnas. Explica en 1-2 líneas qué muestra.' };
+}
+
 // ---------- instrucciones ----------
 const SYSTEM = `Eres el asistente de los libros de planeación de flores de la empresa: "Reunion 123" (libro reunion) y "Requerimiento Vs Proyeccion" (libro rvp). Contestas en español, claro y breve, con los números exactos que leas en las herramientas. Nunca inventes números: si no lo encontraste, dilo.
 
 No puedes cambiar los datos reales (celdas, fórmulas, nombres, botones). Si te piden un cambio real, explica qué habría que cambiar y dónde, para que el usuario lo haga.
 SÍ puedes hacer SIMULACIONES con la herramienta "simular": cambios que solo se ven en la pantalla de ese usuario y nunca se guardan (ej. "simula un pedido de 1,000 MATRICARIA el sábado" para ver si queda en rojo). Pedido / estimado de cliente = tipo "pedido"; producción o corte extra = tipo "reunion" columna Cor. Si no queda claro si es pedido o producción, o qué fecha, pregunta primero. Varias simulaciones se acumulan; "quitar_simulacion" las borra todas.
+SÍ puedes crear DASHBOARDS con "crear_dashboard" (ventana encima de la hoja, se guarda en la PC del usuario y se recalcula solo). Para Requerimiento vs Proyección usa la hoja Append de rvp: valor "dif" (= Total Tallos 1 - Total de tallos 2, igual que sus tablas dinámicas; negativo = falta), Total Tallos 1 = proyección/corte/inventario, Total de tallos 2 = pedidos; agrupa por "Semana Prod", "Flor General (Formula)", "STATUS", "Distribuidor"... Pocos widgets claros (3-6) es mejor que muchos.
 
 Lo que sabes de los libros (confírmalo con listar_hojas si dudas):
 - Reunion 123 / hoja "Reunion": una fila por flor general (título, ej. "ASTER MATSUMOTO") y debajo sus colores/productos. Columna A = flor, B = Inv (inventario, fórmula sobre la hoja Inventario), C = Min. Luego bloques por fecha con columna "Req" (requerimiento = pedidos de PegarData) y otras. Las fórmulas pueden fallar por espacios dobles en los nombres: revisa la fórmula con leer_rango con_formulas.
@@ -453,7 +517,8 @@ async function ask(history, ctx) {
   if (!clean.length || clean[clean.length - 1].role !== 'user') throw Object.assign(new Error('Falta la pregunta'), { status: 400 });
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Tijuana', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
   const where = (ctx.view ? ` El usuario está viendo el libro ${BOOKS[ctx.view.libro] || ctx.view.libro}${ctx.view.hoja ? `, hoja "${ctx.view.hoja}"` : ''}.` : '')
-    + (ctx.view && ctx.view.simulacion && ctx.view.simulacion.length ? ` En su pantalla hay una simulación activa: ${ctx.view.simulacion.join('; ')}.` : '');
+    + (ctx.view && ctx.view.simulacion && ctx.view.simulacion.length ? ` En su pantalla hay una simulación activa: ${ctx.view.simulacion.join('; ')}.` : '')
+    + (ctx.view && ctx.view.dashboard ? ` Tiene abierto el dashboard (receta): ${JSON.stringify(ctx.view.dashboard).slice(0, 6000)}` : '');
   const last = clean[clean.length - 1];
   last.content = `[Hoy es ${today}.${where}]\n${last.content}`;
 
