@@ -19,8 +19,8 @@ const SONNET_MAX_ROUNDS = 16;
 const RESULT_MAX_CHARS = 24000;
 const BOOKS = { reunion: 'Reunion 123', rvp: 'Requerimiento Vs Proyeccion' };
 
-// ---------- gasto: tope diario y por pregunta, registro en data/agente_gasto.json ----------
-const DAILY_LIMIT_USD = 1.00;
+// ---------- gasto: tope por pregunta (diario opcional), registro en data/agente_gasto.json ----------
+const DAILY_LIMIT_USD = null; // sin tope diario; un numero (ej. 1.00) lo vuelve a poner
 const QUESTION_LIMIT_USD = 0.25;
 const LEDGER_FILE = path.join(__dirname, 'data', 'agente_gasto.json');
 // dólares por millón de tokens: entrada, salida, escribir caché (5 min = 1.25x), leer caché
@@ -543,7 +543,7 @@ async function ask(history, ctx) {
   const last = clean[clean.length - 1];
   last.content = `[Hoy es ${today}.${where}]\n${last.content}`;
 
-  if (spentToday() >= DAILY_LIMIT_USD) return { text: 'Se llegó al límite de gasto de hoy del asistente. Mañana sigue funcionando.' };
+  if (DAILY_LIMIT_USD != null && spentToday() >= DAILY_LIMIT_USD) return { text: 'Se llegó al límite de gasto de hoy del asistente. Mañana sigue funcionando.' };
   const spend = { usd: 0, models: {} };
   let answer;
   try {
