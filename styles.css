@@ -2738,6 +2738,7 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .dash-text{color:#333;line-height:1.45}
 .dash-tip{position:absolute;z-index:2;pointer-events:none;background:#191919;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;white-space:pre;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 @media print{.dash-win{display:none}}
+.dash-win[hidden],.sim-banner[hidden]{display:none}
 /* pestañas del asistente: Chat / Conversaciones / Dashboards (se guardan en esta PC) */
 .agente-tabs{display:flex;border-bottom:1px solid #ddd;background:#fff}
 .agente-tabs button{flex:1;border:0;background:none;padding:7px 4px;cursor:pointer;font:13px Segoe UI,Arial,sans-serif;color:#555;border-bottom:2px solid transparent}
