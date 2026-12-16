@@ -5396,7 +5396,6 @@
       <div class="agente-head"><span>Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Nueva conversación">Nueva</button><button type="button" data-close title="Cerrar">✕</button></span></div>
       <div class="agente-msgs"></div>
       <form class="agente-form">
-        <input type="password" class="agente-pass" placeholder="Contraseña" autocomplete="off" hidden>
         <div class="agente-row"><textarea rows="2" placeholder="Pregunta sobre Reunion o Requerimiento Vs Proyeccion…"></textarea><button type="submit">Enviar</button></div>
       </form>`;
     document.body.appendChild(fab);
@@ -5404,7 +5403,6 @@
     const msgs = panel.querySelector('.agente-msgs');
     const form = panel.querySelector('form');
     const input = panel.querySelector('textarea');
-    const pass = panel.querySelector('.agente-pass');
 
     function md(text) {
       const lines = escapeHtml(String(text || '')).split('\n');
@@ -5451,7 +5449,6 @@
       render();
       input.focus();
       try { info = await (await fetch('/api/agente', { cache: 'no-store' })).json(); } catch (e) { info = null; }
-      pass.hidden = !(info && info.passwordRequired && !sessionStorage.getItem(PASS_KEY));
       if (info && info.enabled === false && !history.length) msgs.innerHTML = '<div class="agente-empty">El asistente no está configurado (falta la clave de la API en el servidor).</div>';
     }
     fab.addEventListener('click', () => (panel.hidden ? open() : (panel.hidden = true, fab.classList.remove('agente-open'))));
@@ -5468,9 +5465,14 @@
       e.preventDefault();
       const text = input.value.trim();
       if (!text || busy) return;
-      if (!pass.hidden && pass.value) sessionStorage.setItem(PASS_KEY, pass.value);
-      const password = sessionStorage.getItem(PASS_KEY) || '';
-      if (info && info.passwordRequired && !password) { pass.hidden = false; pass.focus(); return; }
+      // la contraseña no vive en el panel: se pide en una ventanita una vez por pestaña
+      let password = sessionStorage.getItem(PASS_KEY) || '';
+      if (!password && !(info && info.passwordRequired === false)) {
+        const typed = await askInventarioPassword('Asistente', '/api/agente');
+        if (typed === null) { input.focus(); return; }
+        password = typed;
+        if (password) sessionStorage.setItem(PASS_KEY, password);
+      }
       history.push({ role: 'user', text });
       input.value = '';
       busy = true; render(); save();
@@ -5483,11 +5485,10 @@
         const data = await response.json().catch(() => ({}));
         if (response.status === 401) {
           sessionStorage.removeItem(PASS_KEY);
-          pass.value = ''; pass.hidden = false;
           history.pop(); input.value = text;
-          history.push({ role: 'assistant', text: 'Contraseña incorrecta. Escríbela de nuevo.', error: true });
+          history.push({ role: 'assistant', text: 'Contraseña incorrecta. Dale Enviar otra vez para escribirla de nuevo.', error: true });
         } else if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
-        else { history.push({ role: 'assistant', text: data.text }); pass.hidden = true; }
+        else history.push({ role: 'assistant', text: data.text });
       } catch (err) {
         history.push({ role: 'assistant', text: 'No se pudo conectar con el servidor.', error: true });
       } finally {
