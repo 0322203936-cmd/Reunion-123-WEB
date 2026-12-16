@@ -8,6 +8,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const fs = require('fs');
 const path = require('path');
+const SimOps = require('./simOps');
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = 'claude-sonnet-5-5';
@@ -200,6 +201,45 @@ const TOOLS = [
     input_schema: { type: 'object', properties: { libro: { type: 'string', enum: Object.keys(BOOKS) } }, required: ['libro'], additionalProperties: false }
   },
   {
+    name: 'simular',
+    description: 'Crea una SIMULACIÓN en la pantalla del usuario (solo en su PC, nunca se guarda; se quita con Restaurar o recargando). Úsala cuando pidan simular, "qué pasa si", agregar un pedido/estimado o producción para ver si queda en rojo. Tipos de paso: "pedido" = pedido nuevo de cliente (Requerimiento): agrega una fila a PegarData con flor, color (opcional), fecha de producción y tallos; sube el Req de Reunion y entra al Append/tablas dinámicas. "reunion" = cambia una celda de la hoja Reunion de una flor: columna Inv (sin fecha = inventario B), Min, o Cor/Bot/Req/Fal/Inv de una fecha; usa "sumar" para agregar o "valor" para poner. Producción/corte extra = reunion columna Cor con sumar. "celdas" = celdas exactas (libro, hoja, {coord: valor}). Si no está claro si es pedido o producción, o la fecha/semana, PREGUNTA antes. Las fechas van en AAAA-MM-DD; una semana es de sábado a viernes: si dan solo la semana, pregunta el día o usa el sábado y dilo.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        descripcion: { type: 'string', description: 'Texto corto para el letrero, ej. "MATRICARIA 2027-01-09 pedido +1,000"' },
+        pasos: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              tipo: { type: 'string', enum: ['pedido', 'reunion', 'celdas'] },
+              flor: { type: 'string' },
+              color: { type: 'string' },
+              fecha: { type: 'string', description: 'AAAA-MM-DD' },
+              tallos: { type: 'number' },
+              estimado: { type: 'boolean', description: 'pedido estimado (no firme)' },
+              columna: { type: 'string', description: 'Inv, Min, Cor, Bot, Req o Fal' },
+              sumar: { type: 'number' },
+              valor: {},
+              libro: { type: 'string', enum: Object.keys(BOOKS) },
+              hoja: { type: 'string' },
+              celdas: { type: 'object' }
+            },
+            required: ['tipo'],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ['descripcion', 'pasos'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'quitar_simulacion',
+    description: 'Quita la simulación de la pantalla del usuario (como el botón Restaurar): vuelve a los datos reales.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
     name: 'estado_actualizaciones',
     description: 'Última vez que corrieron Actualizar Data, Actualizar Inventario e Inventario Viernes (y si fallaron), fecha del inventario y del presupuesto, y cuánto ha gastado este asistente (hoy, por día y total, en dólares).',
     input_schema: { type: 'object', properties: {}, additionalProperties: false }
@@ -213,6 +253,8 @@ const ESCALATE_TOOL = {
 
 async function runTool(name, input, ctx) {
   if (name === 'estado_actualizaciones') return { ...(await ctx.status()), gasto_asistente: gasto() };
+  if (name === 'quitar_simulacion') { (ctx.acciones || []).push({ tipo: 'restaurar' }); return { ok: true, nota: 'La página volverá a los datos reales.' }; }
+  if (name === 'simular') return simular(input, ctx);
   const libro = input.libro;
   if (!BOOKS[libro]) throw new Error('Libro desconocido');
   const book = await ctx.loadBook(libro);
@@ -299,10 +341,47 @@ async function runTool(name, input, ctx) {
   throw new Error(`Herramienta desconocida: ${name}`);
 }
 
+// ---------- simulación: se revisa aquí y la aplica la página (sim.js); nada se guarda ----------
+async function simular(input, ctx) {
+  const pasos = Array.isArray(input.pasos) ? input.pasos.slice(0, 40) : [];
+  if (!pasos.length) throw new Error('Faltan los pasos');
+  const porLibro = new Map();
+  const resultado = [];
+  for (const p of pasos) {
+    const op = { ...p };
+    const libro = op.tipo === 'celdas' ? (op.libro || 'reunion') : 'reunion';
+    if (!BOOKS[libro]) throw new Error('Libro desconocido');
+    delete op.libro;
+    const book = await ctx.loadBook(libro);
+    let writes;
+    try { writes = SimOps.resolve(book, op); }
+    catch (e) { resultado.push({ paso: p, error: e.message }); continue; }
+    if (op.tipo === 'celdas' && !book.sheets[op.hoja]) { resultado.push({ paso: p, error: `No está la hoja "${op.hoja}"` }); continue; }
+    const r = { paso: p };
+    if (op.tipo === 'pedido') {
+      const at = w => (writes.find(x => x.coord.startsWith(w)) || {}).valor;
+      r.hecho = `Pedido nuevo en PegarData: ${at('E')} ${at('F') || ''}, fecha ${SimOps.serialToIso(at('O'))}, ${at('N')} tallos${op.estimado ? ' (estimado)' : ''}`;
+      if (!op.color) r.nota = `Sin color: se tomó el color "${String(at('F') || '').trim()}" de un pedido real de esa flor`;
+    } else r.hecho = writes.map(w => `${w.hoja}!${w.coord} = ${w.valor}`).join(', ');
+    const antes = SimOps.watch(book, op).map(w => ({ dato: w.etiqueta, antes: ((book.sheets[w.hoja].cells || {})[w.coord] || {}).v }));
+    if (antes.length) r.reunion_antes = antes;
+    else if (op.tipo === 'pedido') r.nota = (r.nota ? r.nota + '. ' : '') + 'Esa fecha no está en la hoja Reunion: el efecto se ve en el Append / tablas dinámicas de Requerimiento Vs Proyeccion';
+    resultado.push(r);
+    if (!porLibro.has(libro)) porLibro.set(libro, []);
+    porLibro.get(libro).push(op);
+  }
+  for (const [wb, ops] of porLibro) (ctx.acciones || []).push({ tipo: 'simular', wb, label: String(input.descripcion || 'Simulación').slice(0, 120), ops });
+  return {
+    pasos: resultado,
+    nota: porLibro.size ? 'La página aplicará la simulación en la pantalla del usuario y le mostrará el antes/después exacto (Req, Fal, etc.). No inventes los valores después: explica qué se simuló, menciona los valores de antes y dile que lo revise en pantalla (marcado en naranja; botón Ver cambios / Restaurar).' : 'No se aplicó nada: corrige los pasos con error o pregunta al usuario.'
+  };
+}
+
 // ---------- instrucciones ----------
 const SYSTEM = `Eres el asistente de los libros de planeación de flores de la empresa: "Reunion 123" (libro reunion) y "Requerimiento Vs Proyeccion" (libro rvp). Contestas en español, claro y breve, con los números exactos que leas en las herramientas. Nunca inventes números: si no lo encontraste, dilo.
 
-Solo puedes LEER. No puedes cambiar celdas, fórmulas, nombres ni correr botones. Si te piden un cambio, explica qué habría que cambiar y dónde, para que el usuario lo haga.
+No puedes cambiar los datos reales (celdas, fórmulas, nombres, botones). Si te piden un cambio real, explica qué habría que cambiar y dónde, para que el usuario lo haga.
+SÍ puedes hacer SIMULACIONES con la herramienta "simular": cambios que solo se ven en la pantalla de ese usuario y nunca se guardan (ej. "simula un pedido de 1,000 MATRICARIA el sábado" para ver si queda en rojo). Pedido / estimado de cliente = tipo "pedido"; producción o corte extra = tipo "reunion" columna Cor. Si no queda claro si es pedido o producción, o qué fecha, pregunta primero. Varias simulaciones se acumulan; "quitar_simulacion" las borra todas.
 
 Lo que sabes de los libros (confírmalo con listar_hojas si dudas):
 - Reunion 123 / hoja "Reunion": una fila por flor general (título, ej. "ASTER MATSUMOTO") y debajo sus colores/productos. Columna A = flor, B = Inv (inventario, fórmula sobre la hoja Inventario), C = Min. Luego bloques por fecha con columna "Req" (requerimiento = pedidos de PegarData) y otras. Las fórmulas pueden fallar por espacios dobles en los nombres: revisa la fórmula con leer_rango con_formulas.
@@ -323,6 +402,7 @@ function makeClient() {
 
 async function loop(client, model, messages, ctx, { canEscalate, maxRounds, spend }) {
   const tools = canEscalate ? [...TOOLS, ESCALATE_TOOL] : TOOLS;
+  ctx.acciones = []; // lo que la página debe hacer (simulaciones); si pasa a Sonnet empieza de nuevo
   for (let round = 0; round < maxRounds; round++) {
     if (spend.usd >= QUESTION_LIMIT_USD) return { text: 'La pregunta salió muy larga y se detuvo para no gastar de más. Intenta hacerla más concreta.' };
     const params = {
@@ -372,7 +452,8 @@ async function ask(history, ctx) {
   while (clean.length && clean[0].role !== 'user') clean.shift();
   if (!clean.length || clean[clean.length - 1].role !== 'user') throw Object.assign(new Error('Falta la pregunta'), { status: 400 });
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Tijuana', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
-  const where = ctx.view ? ` El usuario está viendo el libro ${BOOKS[ctx.view.libro] || ctx.view.libro}${ctx.view.hoja ? `, hoja "${ctx.view.hoja}"` : ''}.` : '';
+  const where = (ctx.view ? ` El usuario está viendo el libro ${BOOKS[ctx.view.libro] || ctx.view.libro}${ctx.view.hoja ? `, hoja "${ctx.view.hoja}"` : ''}.` : '')
+    + (ctx.view && ctx.view.simulacion && ctx.view.simulacion.length ? ` En su pantalla hay una simulación activa: ${ctx.view.simulacion.join('; ')}.` : '');
   const last = clean[clean.length - 1];
   last.content = `[Hoy es ${today}.${where}]\n${last.content}`;
 
@@ -394,7 +475,7 @@ async function ask(history, ctx) {
       writeLedger(l);
     }
   }
-  return { text: answer };
+  return { text: answer, acciones: ctx.acciones || [] };
 }
 
 module.exports = { ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool };

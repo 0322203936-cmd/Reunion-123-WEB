@@ -361,7 +361,8 @@
     if (!workbookEngineCache.has(WB_KEY)) engine.recalculateAll();
     else if (pend && pend.full) engine.recalculateAll();
     else if (pend && pend.changes.length) engine.recalculateCells(pend.changes); // changes that arrived in the background
-    if (simChanges.length && workbookEngineCache.has(WB_KEY) && !(pend && pend.full)) engine.recalculateCells(simChanges);
+    if (simChanges.swap && workbookEngineCache.has(WB_KEY)) engine.recalculateAll();
+    else if (simChanges.length && workbookEngineCache.has(WB_KEY) && !(pend && pend.full)) engine.recalculateCells(simChanges);
     renderSheetTabs();
     renderSheet();
     selectCell('A1', false);
@@ -5456,6 +5457,26 @@
       msgs.scrollTop = msgs.scrollHeight;
     }
     function save() { try { sessionStorage.setItem(HIST_KEY, JSON.stringify(history.slice(-30))); } catch (e) { /* lleno */ } }
+    // simulaciones que pidió el asistente (sim.js): se aplican en esta pantalla y se resume el antes/después
+    function applyAgenteAcciones(acciones) {
+      if (!window.MauriSim || !acciones.length) return '';
+      const fmt = x => (typeof x === 'number' ? x.toLocaleString('es-MX', { maximumFractionDigits: 2 }) : (x == null || x === '' ? '—' : String(x)));
+      const out = [];
+      for (const a of acciones) {
+        if (a.tipo === 'restaurar') { setTimeout(() => window.MauriSim.restore(), 400); out.push('Volviendo a los datos reales…'); continue; }
+        if (a.tipo !== 'simular') continue;
+        const r = window.MauriSim.addStep({ wb: a.wb, label: a.label, ops: a.ops });
+        const lines = [`**Simulación aplicada:** ${a.label}`];
+        if (r.resumen.length) {
+          lines.push('', '| Dato | Antes | Simulado |', '|---|---|---|');
+          for (const x of r.resumen) lines.push(`| ${x.etiqueta} | ${fmt(x.antes)} | **${fmt(x.despues)}** |`);
+        } else if (r.libroCerrado || a.wb !== WB_KEY) lines.push(`Se ve al abrir ${a.wb === 'rvp' ? 'Requerimiento Vs Proyeccion' : 'Reunion 123'}.`);
+        if (a.ops.some(op => op.tipo === 'pedido')) lines.push('', 'Las tablas dinámicas de Requerimiento Vs Proyeccion también incluyen el pedido simulado.');
+        for (const e of r.errores) lines.push(`⚠ ${e}`);
+        out.push(lines.join('\n'));
+      }
+      return out.join('\n\n');
+    }
     async function open() {
       panel.hidden = false;
       fab.classList.add('agente-open');
@@ -5493,7 +5514,7 @@
         const response = await fetch('/api/agente', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Inventario-Password': encodeURIComponent(password) },
-          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet } })
+          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [] } })
         });
         const data = await response.json().catch(() => ({}));
         if (response.status === 401) {
@@ -5501,7 +5522,10 @@
           history.pop(); input.value = text;
           history.push({ role: 'assistant', text: 'Contraseña incorrecta. Dale Enviar otra vez para escribirla de nuevo.', error: true });
         } else if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
-        else history.push({ role: 'assistant', text: data.text });
+        else {
+          const extra = applyAgenteAcciones(data.acciones || []);
+          history.push({ role: 'assistant', text: extra ? `${data.text}\n\n${extra}` : data.text });
+        }
       } catch (err) {
         history.push({ role: 'assistant', text: 'No se pudo conectar con el servidor.', error: true });
       } finally {

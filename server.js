@@ -11,6 +11,7 @@ const CosechaCor = require('./cosechaCor');
 const AppendBuilder = require('./appendBuilder');
 const Presupuesto = require('./presupuesto');
 const Agente = require('./agente');
+const SimOps = require('./simOps');
 const NeonStore = require('./neonStore');
 const SheetDelta = require('./sheetDelta');
 const ReunionRows = require('./reunionRows');
@@ -1830,7 +1831,11 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
     try {
       const result = await Agente.ask(body.messages, {
         loadBook: k => loadWorkbook(k),
-        view: body.view && typeof body.view === 'object' ? { libro: String(body.view.libro || ''), hoja: String(body.view.hoja || '') } : null,
+        view: body.view && typeof body.view === 'object' ? {
+          libro: String(body.view.libro || ''),
+          hoja: String(body.view.hoja || ''),
+          simulacion: Array.isArray(body.view.simulacion) ? body.view.simulacion.slice(0, 20).map(x => String(x).slice(0, 150)) : []
+        } : null,
         status: async () => {
           const reunion = await loadWorkbook('reunion');
           const inv = reunion.sheets && reunion.sheets.Inventario;
@@ -1847,12 +1852,44 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
           };
         }
       });
-      return sendJson(res, 200, { ok: true, text: result.text });
+      return sendJson(res, 200, { ok: true, text: result.text, acciones: result.acciones || [] });
     } catch (error) {
       console.error(' Asistente falló:', error && error.message);
       const status = error && error.status === 503 ? 503 : error && error.status === 400 ? 400 : 500;
       const msg = error && error.status === 401 ? 'La clave de la API no es válida' : error && /credit balance/i.test(String(error.message)) ? 'Se acabaron los créditos de la API' : (error && error.message) || 'Error del asistente';
       return sendJson(res, status, { error: msg });
+    }
+  }
+
+  // Simulación (sim.js, solo en la PC que la pide): arma el Append con los pedidos simulados sobre una
+  // copia de PegarData y lo regresa SIN guardarlo; las tablas dinámicas de esa página lo usan
+  if (pathname === '/api/simular' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readRequestBody(req, 256 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Simulación inválida' }); }
+    try {
+      const reunion = await loadWorkbook('reunion');
+      const pd = reunion.sheets && reunion.sheets.PegarData;
+      if (!pd) return sendJson(res, 400, { error: 'No está PegarData' });
+      const copy = { ...reunion, sheets: { ...reunion.sheets, PegarData: { ...pd, cells: { ...pd.cells } } } };
+      const cells = copy.sheets.PegarData.cells;
+      for (const op of Array.isArray(body.ops) ? body.ops.slice(0, 200) : []) {
+        if (!op || (op.tipo !== 'pedido' && !(op.tipo === 'celdas' && op.hoja === 'PegarData'))) continue;
+        for (const w of SimOps.resolve(copy, op)) {
+          if (w.hoja !== 'PegarData') continue;
+          const next = { ...(cells[w.coord] || {}), v: w.valor };
+          delete next.f;
+          cells[w.coord] = next;
+        }
+      }
+      const cosecha = await loadWorkbook('cosecha');
+      const rvp = await loadWorkbook('rvp');
+      const presupuesto = presupuestoData ? { ppto: presupuestoData, homolog: homologOf(rvp) } : null;
+      const { sheet } = AppendBuilder.buildAppendSheet(copy, cosecha, rvp, presupuesto ? { presupuesto } : {});
+      const prev = rvp.sheets && rvp.sheets.Append;
+      if (prev && prev.colWidths) sheet.colWidths = { ...sheet.colWidths, ...prev.colWidths };
+      return sendJson(res, 200, { ok: true, sheet });
+    } catch (error) {
+      return sendJson(res, 400, { error: (error && error.message) || 'No se pudo simular' });
     }
   }
 

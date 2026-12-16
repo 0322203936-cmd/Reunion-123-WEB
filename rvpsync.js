@@ -23,7 +23,7 @@
       if (!wb || !wb.sheets) return;
       wb.sheets.Append = sheet;
       if (!wb.sheetOrder.includes('Append')) wb.sheetOrder.push('Append');
-      if (window.MauriSim && window.MauriSim.active()) window.MauriSim.reapply(wb, 'rvp'); // simulación encima (sim.js)
+      if (window.MauriSim && window.MauriSim.active()) { window.MauriSim.reapply(wb, 'rvp'); window.MauriSim.onRealAppend(); } // simulación encima (sim.js)
       if (app.getWorkbookKey() !== 'rvp' || app.getWorkbook() !== wb) return; // drawn when the book is opened again
       app.recalcAndRender();
       if (window.MauriPivot && window.MauriPivot.refreshAll) window.MauriPivot.refreshAll('Append');
