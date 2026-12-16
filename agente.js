@@ -1,0 +1,400 @@
+'use strict';
+// Asistente (icono de chat): contesta preguntas sobre Reunion 123 y Requerimiento Vs Proyeccion.
+// SOLO LECTURA: sus herramientas leen los libros que el servidor tiene en memoria; ninguna escribe.
+// Modelos: Haiku contesta lo sencillo; si la pregunta es complicada (él mismo lo decide con la
+// herramienta pasar_a_experto, se atora o rechaza), la pregunta empieza de nuevo con Sonnet.
+// Necesita ANTHROPIC_API_KEY en .env.
+
+const Anthropic = require('@anthropic-ai/sdk');
+const fs = require('fs');
+const path = require('path');
+
+const HAIKU = 'claude-haiku-5-5';
+const SONNET = 'claude-sonnet-5-5';
+const HAIKU_MAX_ROUNDS = 6;
+const SONNET_MAX_ROUNDS = 16;
+const RESULT_MAX_CHARS = 24000;
+const BOOKS = { reunion: 'Reunion 123', rvp: 'Requerimiento Vs Proyeccion' };
+
+// ---------- gasto: tope diario y por pregunta, registro en data/agente_gasto.json ----------
+const DAILY_LIMIT_USD = 0.25;
+const QUESTION_LIMIT_USD = 0.15;
+const LEDGER_FILE = path.join(__dirname, 'data', 'agente_gasto.json');
+// dólares por millón de tokens: entrada, salida, escribir caché (5 min = 1.25x), leer caché
+const PRICES = {
+  [HAIKU]: { in: 0.10, out: 0.50, write: 0.125, read: 0.01, bigIn: 0.50, bigOut: 2.50 }, // bigIn/bigOut: prompt > 100K
+  [SONNET]: { in: 2, out: 10, write: 2.5, read: 0.10 }
+};
+function costOf(model, u) {
+  const p = PRICES[model] || PRICES[SONNET];
+  const inTok = (u.input_tokens || 0), write = (u.cache_creation_input_tokens || 0), read = (u.cache_read_input_tokens || 0), out = (u.output_tokens || 0);
+  const big = p.bigIn && inTok + write + read > 100000;
+  const k = big ? p.bigIn / p.in : 1;
+  return ((inTok * (big ? p.bigIn : p.in)) + write * p.write * k + read * p.read * k + out * (big ? p.bigOut : p.out)) / 1e6;
+}
+const todayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Tijuana' }).format(new Date());
+function readLedger() {
+  try { const l = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf8')); return { dias: l.dias || {}, preguntas: l.preguntas || [] }; } catch (e) { return { dias: {}, preguntas: [] }; }
+}
+function writeLedger(l) {
+  try { l.preguntas = l.preguntas.slice(-500); fs.writeFileSync(LEDGER_FILE, JSON.stringify(l, null, 1)); } catch (e) { console.error(' Asistente: no se pudo guardar el gasto:', e.message); }
+}
+function spentToday() { const d = readLedger().dias[todayKey()]; return d ? d.usd : 0; }
+function gasto() {
+  const l = readLedger();
+  const dias = Object.entries(l.dias).sort((a, b) => b[0].localeCompare(a[0]));
+  const total = dias.reduce((t, [, d]) => t + d.usd, 0);
+  return { hoy: l.dias[todayKey()] || { usd: 0, preguntas: 0 }, tope_diario_usd: DAILY_LIMIT_USD, total_usd: Math.round(total * 10000) / 10000, ultimos_dias: dias.slice(0, 14).map(([dia, d]) => ({ dia, usd: Math.round(d.usd * 10000) / 10000, preguntas: d.preguntas })) };
+}
+
+// ---------- celdas ----------
+function colToNum(col) { let n = 0; for (const ch of col) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
+function numToCol(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+const EPOCH = Date.UTC(1899, 11, 30);
+function serialToIso(n) { return new Date(EPOCH + Math.round(n) * 86400000).toISOString().slice(0, 10); }
+const norm = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toUpperCase();
+
+function isDateFormat(nf) { return typeof nf === 'string' && /[dy]/i.test(nf) && !/0\.0|#/.test(nf); }
+// valor que ve el usuario: fechas como AAAA-MM-DD, el resto tal cual
+function shown(cell, header) {
+  if (!cell || cell.v == null || cell.v === '') return null;
+  const v = cell.v;
+  if (typeof v === 'number' && v > 30000 && v < 80000 && ((cell.s && isDateFormat(cell.s.nf)) || /fecha|date/i.test(header || ''))) return serialToIso(v);
+  if (typeof v === 'string') return v.replace(/\s+$/, '');
+  return v;
+}
+
+function sheetOf(book, name) {
+  if (!book || !book.sheets) return null;
+  if (book.sheets[name]) return book.sheets[name];
+  const k = Object.keys(book.sheets).find(n => norm(n) === norm(name));
+  return k ? book.sheets[k] : null;
+}
+function lastRow(sheet) {
+  let max = 0;
+  for (const k of Object.keys(sheet.cells || {})) { const m = /\d+$/.exec(k); if (m) { const r = +m[0]; if (r > max && sheet.cells[k] && sheet.cells[k].v != null && sheet.cells[k].v !== '') max = r; } }
+  return max;
+}
+function lastCol(sheet) {
+  let max = 0;
+  for (const k of Object.keys(sheet.cells || {})) { const m = /^[A-Z]+/.exec(k); if (m) max = Math.max(max, colToNum(m[0])); }
+  return max;
+}
+// fila de encabezados: entre las filas 1-6, la que tiene más textos
+function headerRow(sheet, given) {
+  if (given) return given;
+  let best = 1, bestCount = -1;
+  const cols = Math.min(lastCol(sheet), 200);
+  for (let r = 1; r <= 6; r++) {
+    let count = 0;
+    for (let c = 1; c <= cols; c++) { const cell = sheet.cells[numToCol(c) + r]; if (cell && typeof cell.v === 'string' && cell.v.trim()) count++; }
+    if (count > bestCount) { best = r; bestCount = count; }
+  }
+  return best;
+}
+function headersOf(sheet, hr) {
+  const out = {};
+  const cols = Math.min(lastCol(sheet), 300);
+  for (let c = 1; c <= cols; c++) { const col = numToCol(c); const cell = sheet.cells[col + hr]; if (cell && cell.v != null && String(cell.v).trim()) out[col] = String(cell.v).trim(); }
+  return out;
+}
+// columna por letra ("N") o por nombre del encabezado ("Total Tallos 1")
+function resolveCol(ref, headers) {
+  const s = String(ref || '').trim();
+  if (/^[A-Z]{1,3}$/.test(s)) return s;
+  const hits = Object.entries(headers).filter(([, h]) => norm(h) === norm(s));
+  if (hits.length === 1) return hits[0][0];
+  if (hits.length > 1) throw new Error(`La columna "${s}" se repite (${hits.map(h => h[0]).join(', ')}): usa la letra.`);
+  throw new Error(`No existe la columna "${s}". Encabezados: ${Object.entries(headers).slice(0, 80).map(([c, h]) => `${c}=${h}`).join(', ')}`);
+}
+function matches(val, f) {
+  const op = f.op || 'igual';
+  const a = val == null ? '' : val;
+  const b = f.valor;
+  const numA = typeof a === 'number' ? a : (a !== '' && !isNaN(+a) ? +a : null);
+  const numB = b !== '' && b != null && !isNaN(+b) ? +b : null;
+  switch (op) {
+    case 'igual': return numA != null && numB != null ? numA === numB : norm(a) === norm(b);
+    case 'distinto': return numA != null && numB != null ? numA !== numB : norm(a) !== norm(b);
+    case 'contiene': return norm(a).includes(norm(b));
+    case 'en': return (Array.isArray(b) ? b : [b]).some(x => norm(a) === norm(x));
+    case 'mayor': return numA != null && numB != null ? numA > numB : String(a) > String(b);
+    case 'menor': return numA != null && numB != null ? numA < numB : String(a) < String(b);
+    case 'vacio': return a === '' || a == null;
+    case 'no_vacio': return !(a === '' || a == null);
+    default: throw new Error(`Operador desconocido: ${op}`);
+  }
+}
+function clip(obj) {
+  const s = JSON.stringify(obj);
+  return s.length > RESULT_MAX_CHARS ? s.slice(0, RESULT_MAX_CHARS) + ' …(recortado: pide menos filas o usa filtros)' : s;
+}
+
+// ---------- herramientas ----------
+const TOOLS = [
+  {
+    name: 'listar_hojas',
+    description: 'Lista las hojas de un libro con su tamaño, si está oculta y sus encabezados (letra=nombre). Úsala primero para saber qué columnas hay.',
+    input_schema: { type: 'object', properties: { libro: { type: 'string', enum: Object.keys(BOOKS) } }, required: ['libro'], additionalProperties: false }
+  },
+  {
+    name: 'leer_rango',
+    description: 'Lee celdas de una hoja (máx. 3000 celdas). Las fechas salen como AAAA-MM-DD. con_formulas=true agrega la fórmula de cada celda que tenga.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        libro: { type: 'string', enum: Object.keys(BOOKS) },
+        hoja: { type: 'string' },
+        rango: { type: 'string', description: 'Ej. "A1:F40" o "B20"' },
+        con_formulas: { type: 'boolean' }
+      },
+      required: ['libro', 'hoja', 'rango'], additionalProperties: false
+    }
+  },
+  {
+    name: 'buscar',
+    description: 'Busca un texto (sin importar mayúsculas ni espacios de más) en una hoja o en una columna y regresa las filas que lo contienen con sus valores por encabezado. Máx. 40 filas.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        libro: { type: 'string', enum: Object.keys(BOOKS) },
+        hoja: { type: 'string' },
+        texto: { type: 'string' },
+        columna: { type: 'string', description: 'Letra o nombre del encabezado (opcional)' },
+        columnas_a_mostrar: { type: 'array', items: { type: 'string' }, description: 'Opcional: solo estas columnas en el resultado' },
+        fila_encabezado: { type: 'integer' }
+      },
+      required: ['libro', 'hoja', 'texto'], additionalProperties: false
+    }
+  },
+  {
+    name: 'sumar',
+    description: 'Suma y cuenta filas de una hoja con filtros, opcionalmente agrupadas (como una tabla dinámica). Úsala para totales de tallos, pedidos por semana, por flor, por distribuidor, etc. Las fechas se comparan como AAAA-MM-DD.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        libro: { type: 'string', enum: Object.keys(BOOKS) },
+        hoja: { type: 'string' },
+        valores: { type: 'array', items: { type: 'string' }, description: 'Columnas a sumar (letra o encabezado). Vacío = solo contar filas.' },
+        filtros: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              columna: { type: 'string' },
+              op: { type: 'string', enum: ['igual', 'distinto', 'contiene', 'en', 'mayor', 'menor', 'vacio', 'no_vacio'] },
+              valor: { description: 'Texto o número; para "en" una lista' }
+            },
+            required: ['columna'], additionalProperties: false
+          }
+        },
+        agrupar_por: { type: 'array', items: { type: 'string' }, description: 'Hasta 3 columnas' },
+        fila_encabezado: { type: 'integer' }
+      },
+      required: ['libro', 'hoja'], additionalProperties: false
+    }
+  },
+  {
+    name: 'tablas_dinamicas',
+    description: 'Muestra cómo están armadas las tablas dinámicas de un libro (hoja origen, filas, columnas, valores y filtros). Sus resultados se calculan en la página: para obtener los números, repite el cálculo con "sumar" sobre la hoja origen.',
+    input_schema: { type: 'object', properties: { libro: { type: 'string', enum: Object.keys(BOOKS) } }, required: ['libro'], additionalProperties: false }
+  },
+  {
+    name: 'estado_actualizaciones',
+    description: 'Última vez que corrieron Actualizar Data, Actualizar Inventario e Inventario Viernes (y si fallaron), fecha del inventario y del presupuesto, y cuánto ha gastado este asistente (hoy, por día y total, en dólares).',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false }
+  }
+];
+const ESCALATE_TOOL = {
+  name: 'pasar_a_experto',
+  description: 'Pasa la pregunta a un modelo más capaz. Úsala ANTES de investigar si la pregunta pide explicar por qué algo no cuadra, comparar varias hojas, analizar tendencias, armar algo nuevo, o si no estás seguro de poder contestarla bien.',
+  input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'], additionalProperties: false }
+};
+
+async function runTool(name, input, ctx) {
+  if (name === 'estado_actualizaciones') return { ...(await ctx.status()), gasto_asistente: gasto() };
+  const libro = input.libro;
+  if (!BOOKS[libro]) throw new Error('Libro desconocido');
+  const book = await ctx.loadBook(libro);
+  if (name === 'listar_hojas') {
+    return (book.sheetOrder || Object.keys(book.sheets)).filter(n => book.sheets[n]).map(n => {
+      const sh = book.sheets[n];
+      const hr = headerRow(sh);
+      return { hoja: n, oculta: !!sh.hidden, ultima_fila: lastRow(sh), fila_encabezado: hr, encabezados: headersOf(sh, hr) };
+    });
+  }
+  if (name === 'tablas_dinamicas') {
+    const p = book.pivots || {};
+    return Array.isArray(p) ? p : Object.entries(p).map(([id, def]) => ({ id, ...def }));
+  }
+  const sheet = sheetOf(book, input.hoja);
+  if (!sheet) throw new Error(`No existe la hoja "${input.hoja}" en ${BOOKS[libro]}`);
+  const c = sheet.cells || {};
+  if (name === 'leer_rango') {
+    const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(String(input.rango).toUpperCase().replace(/\$/g, '').trim());
+    if (!m) throw new Error('Rango inválido');
+    const c1 = colToNum(m[1]), r1 = +m[2], c2 = colToNum(m[3] || m[1]), r2 = +(m[4] || m[2]);
+    if ((c2 - c1 + 1) * (r2 - r1 + 1) > 3000) throw new Error('Rango muy grande (máx. 3000 celdas)');
+    const hr = headerRow(sheet), headers = headersOf(sheet, hr);
+    const rows = [];
+    for (let r = r1; r <= r2; r++) {
+      const row = {};
+      for (let ci = c1; ci <= c2; ci++) {
+        const col = numToCol(ci), cell = c[col + r];
+        const val = shown(cell, headers[col]);
+        if (val != null) row[col] = val;
+        if (input.con_formulas && cell && cell.f) row[col + '_formula'] = cell.f;
+      }
+      if (Object.keys(row).length) rows.push({ fila: r, ...row });
+    }
+    return { encabezados: headers, filas: rows };
+  }
+  const hr = headerRow(sheet, input.fila_encabezado);
+  const headers = headersOf(sheet, hr);
+  const last = lastRow(sheet);
+  const allCols = Object.keys(headers).length ? Object.keys(headers) : [];
+  const rowValue = (col, r) => shown(c[col + r], headers[col]);
+
+  if (name === 'buscar') {
+    const want = norm(input.texto);
+    const only = input.columna ? [resolveCol(input.columna, headers)] : null;
+    const showCols = input.columnas_a_mostrar ? input.columnas_a_mostrar.map(x => resolveCol(x, headers)) : null;
+    const found = [];
+    const everyCol = [];
+    for (let ci = 1, n = Math.min(lastCol(sheet), 300); ci <= n; ci++) everyCol.push(numToCol(ci));
+    for (let r = hr + 1; r <= last && found.length < 40; r++) {
+      const cols = only || everyCol;
+      if (!cols.some(col => norm(rowValue(col, r)).includes(want))) continue;
+      const out = { fila: r };
+      for (const col of (showCols || allCols)) { const v = rowValue(col, r); if (v != null) out[headers[col] ? `${col} ${headers[col]}` : col] = v; if (!showCols && Object.keys(out).length > 45) break; }
+      found.push(out);
+    }
+    return { fila_encabezado: hr, filas: found, nota: found.length === 40 ? 'Hay más: usa filtros más precisos' : undefined };
+  }
+  if (name === 'sumar') {
+    const valCols = (input.valores || []).map(x => resolveCol(x, headers));
+    const filters = (input.filtros || []).map(f => ({ ...f, col: resolveCol(f.columna, headers) }));
+    const groupCols = (input.agrupar_por || []).slice(0, 3).map(x => resolveCol(x, headers));
+    const groups = new Map();
+    let rowsMatched = 0;
+    for (let r = hr + 1; r <= last; r++) {
+      if (!filters.every(f => matches(rowValue(f.col, r), f))) continue;
+      rowsMatched++;
+      const key = groupCols.map(col => { const v = rowValue(col, r); return v == null ? '(vacío)' : String(v).trim(); }).join(' | ');
+      let g = groups.get(key);
+      if (!g) { g = { filas: 0, sumas: valCols.map(() => 0) }; groups.set(key, g); }
+      g.filas++;
+      valCols.forEach((col, i) => { const v = c[col + r] && c[col + r].v; if (typeof v === 'number') g.sumas[i] += v; else if (v != null && v !== '' && !isNaN(+v)) g.sumas[i] += +v; });
+    }
+    const label = col => headers[col] ? `${col} ${headers[col]}` : col;
+    const result = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es', { numeric: true })).slice(0, 300).map(([k, g]) => {
+      const o = {};
+      if (groupCols.length) o[groupCols.map(label).join(' | ')] = k;
+      o.filas = g.filas;
+      valCols.forEach((col, i) => { o[label(col)] = Math.round(g.sumas[i] * 100) / 100; });
+      return o;
+    });
+    return { fila_encabezado: hr, filas_que_cumplen: rowsMatched, grupos: groups.size, resultado: result, nota: groups.size > 300 ? 'Solo 300 grupos: agrega filtros' : undefined };
+  }
+  throw new Error(`Herramienta desconocida: ${name}`);
+}
+
+// ---------- instrucciones ----------
+const SYSTEM = `Eres el asistente de los libros de planeación de flores de la empresa: "Reunion 123" (libro reunion) y "Requerimiento Vs Proyeccion" (libro rvp). Contestas en español, claro y breve, con los números exactos que leas en las herramientas. Nunca inventes números: si no lo encontraste, dilo.
+
+Solo puedes LEER. No puedes cambiar celdas, fórmulas, nombres ni correr botones. Si te piden un cambio, explica qué habría que cambiar y dónde, para que el usuario lo haga.
+
+Lo que sabes de los libros (confírmalo con listar_hojas si dudas):
+- Reunion 123 / hoja "Reunion": una fila por flor general (título, ej. "ASTER MATSUMOTO") y debajo sus colores/productos. Columna A = flor, B = Inv (inventario, fórmula sobre la hoja Inventario), C = Min. Luego bloques por fecha con columna "Req" (requerimiento = pedidos de PegarData) y otras. Las fórmulas pueden fallar por espacios dobles en los nombres: revisa la fórmula con leer_rango con_formulas.
+- Reunion 123 / "Inventario": inventario de POSCO (A flor, B color, D grado/tamaño, E tallos). "Inventario Viernes" (oculta) es igual pero para el viernes.
+- Reunion 123 / "PegarData": pedidos de los clientes (A Distribuidor, E FLOR, F color, N tallos, O Fecha Produccion, U = FLOR & " " & color).
+- Requerimiento Vs Proyeccion / "Append": todas las filas que alimentan las tablas dinámicas: STATUS (Requerimiento, Proyeccion, Inventario, Inventario Viernes...), Distribuidor (clientes, CORTE, COMPRA, PRESUPUESTO), Semana Prod, Fecha Produccion, FLOR, Total Tallos 1, etc. Las tablas dinámicas ("Weeks x FechaProduccion Orders", etc.) salen del Append: usa tablas_dinamicas para ver sus filtros y repite el cálculo con sumar.
+- En PegarData e Inventario algunas columnas calculadas (ej. U de PegarData) no tienen valor guardado: usa sus columnas base (E FLOR y F color).
+- Las semanas de producción van de sábado a viernes (numeración del Plan de cosecha).
+- PRESUPUESTO viene del Excel de presupuesto (hoja PPTO) y solo aparece en semanas donde la flor no tiene CORTE ni COMPRA.
+
+Para totales usa "sumar" (no leas miles de filas). Responde con el resultado y, si ayuda, una tabla corta en Markdown.`;
+
+function makeClient() {
+  const key = String(process.env.ANTHROPIC_API_KEY || '').trim();
+  if (!key) return null;
+  return new Anthropic({ apiKey: key });
+}
+
+async function loop(client, model, messages, ctx, { canEscalate, maxRounds, spend }) {
+  const tools = canEscalate ? [...TOOLS, ESCALATE_TOOL] : TOOLS;
+  for (let round = 0; round < maxRounds; round++) {
+    if (spend.usd >= QUESTION_LIMIT_USD) return { text: 'La pregunta salió muy larga y se detuvo para no gastar de más. Intenta hacerla más concreta.' };
+    const params = {
+      model,
+      max_tokens: 16000,
+      system: SYSTEM,
+      tools,
+      messages,
+      cache_control: { type: 'ephemeral' }
+    };
+    let response;
+    if (model === SONNET) {
+      params.output_config = { effort: 'medium' };
+      response = await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    } else {
+      response = await client.messages.create(params);
+    }
+    const cost = costOf(model, response.usage || {});
+    spend.usd += cost;
+    spend.models[model] = (spend.models[model] || 0) + cost;
+    if (response.stop_reason === 'refusal') return { escalate: canEscalate, text: 'No puedo contestar esa pregunta.' };
+    messages.push({ role: 'assistant', content: response.content });
+    const uses = response.content.filter(b => b.type === 'tool_use');
+    if (response.stop_reason !== 'tool_use' || !uses.length) {
+      const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+      return { text: text || 'No obtuve respuesta.' };
+    }
+    if (uses.some(u => u.name === 'pasar_a_experto')) return { escalate: true };
+    const results = [];
+    for (const u of uses) {
+      try { results.push({ type: 'tool_result', tool_use_id: u.id, content: clip(await runTool(u.name, u.input || {}, ctx)) }); }
+      catch (e) { results.push({ type: 'tool_result', tool_use_id: u.id, content: String(e.message || e), is_error: true }); }
+    }
+    messages.push({ role: 'user', content: results });
+  }
+  return { escalate: canEscalate, text: 'La pregunta necesitó demasiados pasos. Intenta hacerla más concreta.' };
+}
+
+// history: [{ role: 'user'|'assistant', text }] (lo que se ve en el chat); la última es la pregunta
+async function ask(history, ctx) {
+  const client = makeClient();
+  if (!client) throw Object.assign(new Error('Falta ANTHROPIC_API_KEY en .env'), { status: 503 });
+  const clean = (Array.isArray(history) ? history : [])
+    .filter(m => m && (m.role === 'user' || m.role === 'assistant') && String(m.text || '').trim())
+    .slice(-12)
+    .map(m => ({ role: m.role, content: String(m.text).slice(0, 6000) }));
+  while (clean.length && clean[0].role !== 'user') clean.shift();
+  if (!clean.length || clean[clean.length - 1].role !== 'user') throw Object.assign(new Error('Falta la pregunta'), { status: 400 });
+  const today = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Tijuana', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
+  const where = ctx.view ? ` El usuario está viendo el libro ${BOOKS[ctx.view.libro] || ctx.view.libro}${ctx.view.hoja ? `, hoja "${ctx.view.hoja}"` : ''}.` : '';
+  const last = clean[clean.length - 1];
+  last.content = `[Hoy es ${today}.${where}]\n${last.content}`;
+
+  if (spentToday() >= DAILY_LIMIT_USD) return { text: 'Se llegó al límite de gasto de hoy del asistente. Mañana sigue funcionando.' };
+  const spend = { usd: 0, models: {} };
+  let answer;
+  try {
+    const first = await loop(client, HAIKU, clean.map(m => ({ ...m })), ctx, { canEscalate: true, maxRounds: HAIKU_MAX_ROUNDS, spend });
+    answer = first.escalate
+      ? (await loop(client, SONNET, clean.map(m => ({ ...m })), ctx, { canEscalate: false, maxRounds: SONNET_MAX_ROUNDS, spend })).text
+      : first.text;
+  } finally {
+    if (spend.usd > 0) {
+      const l = readLedger();
+      const day = l.dias[todayKey()] || (l.dias[todayKey()] = { usd: 0, preguntas: 0 });
+      day.usd += spend.usd;
+      day.preguntas += 1;
+      l.preguntas.push({ cuando: new Date().toISOString(), usd: Math.round(spend.usd * 100000) / 100000, modelos: Object.keys(spend.models), pregunta: String(history[history.length - 1].text || '').slice(0, 200) });
+      writeLedger(l);
+    }
+  }
+  return { text: answer };
+}
+
+module.exports = { ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool };

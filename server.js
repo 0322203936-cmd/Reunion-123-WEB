@@ -10,6 +10,7 @@ const { runActualizarInventario, runActualizarInventarioViernes, FRIDAY_SHEET_NA
 const CosechaCor = require('./cosechaCor');
 const AppendBuilder = require('./appendBuilder');
 const Presupuesto = require('./presupuesto');
+const Agente = require('./agente');
 const NeonStore = require('./neonStore');
 const SheetDelta = require('./sheetDelta');
 const ReunionRows = require('./reunionRows');
@@ -1815,6 +1816,44 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
 
   if (pathname === '/api/reset' && req.method === 'POST') {
     return sendJson(res, 200, await resetWorkbook(key));
+  }
+
+  // Asistente (icono de chat): solo lectura de Reunion y Requerimiento Vs Proyeccion (agente.js).
+  // Pide la misma contraseña que Actualizar Inventario; necesita ANTHROPIC_API_KEY en .env.
+  if (pathname === '/api/agente' && req.method === 'GET') {
+    return sendJson(res, 200, { enabled: Agente.enabled(), passwordRequired: !!INVENTARIO_PASSWORD });
+  }
+  if (pathname === '/api/agente' && req.method === 'POST') {
+    if (!inventarioPasswordOk(req)) return rejectInventarioPassword(res);
+    let body;
+    try { body = JSON.parse(await readRequestBody(req, 1024 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Pregunta inválida' }); }
+    try {
+      const result = await Agente.ask(body.messages, {
+        loadBook: k => loadWorkbook(k),
+        view: body.view && typeof body.view === 'object' ? { libro: String(body.view.libro || ''), hoja: String(body.view.hoja || '') } : null,
+        status: async () => {
+          const reunion = await loadWorkbook('reunion');
+          const inv = reunion.sheets && reunion.sheets.Inventario;
+          const vie = reunion.sheets && reunion.sheets[FRIDAY_SHEET_NAME];
+          const pick = st => ({ estado: st.status, inicio: st.startedAt, fin: st.finishedAt, filas: st.rows, error: st.error || null, ultimo_exito: st.lastSuccessAt || null });
+          return {
+            actualizar_data: pick(actualizarDataState),
+            actualizar_inventario: pick(actualizarInventarioState),
+            actualizar_inventario_viernes: pick(actualizarInventarioViernesState),
+            fecha_inventario: inv && inv.updatedAt || null,
+            fecha_inventario_viernes: vie && vie.updatedAt || null,
+            presupuesto: presupuestoData ? { archivo: presupuestoData.file, modificado: presupuestoData.modified, leido: presupuestoData.readAt } : null,
+            zona_horaria: 'America/Tijuana (las fechas vienen en UTC)'
+          };
+        }
+      });
+      return sendJson(res, 200, { ok: true, text: result.text });
+    } catch (error) {
+      console.error(' Asistente falló:', error && error.message);
+      const status = error && error.status === 503 ? 503 : error && error.status === 400 ? 400 : 500;
+      const msg = error && error.status === 401 ? 'La clave de la API no es válida' : error && /credit balance/i.test(String(error.message)) ? 'Se acabaron los créditos de la API' : (error && error.message) || 'Error del asistente';
+      return sendJson(res, status, { error: msg });
+    }
   }
 
   // Windows user running the server (used by the "Bitacora" log, like Environ("Username"))

@@ -5375,5 +5375,126 @@
     showToast: (msg, isWarn) => showToast(msg, isWarn)
   };
 
+  // ---------- Asistente: icono de chat (solo lectura, server.js /api/agente + agente.js) ----------
+  (function setupAgente() {
+    const PASS_KEY = 'reunion123_agente_pass';
+    const HIST_KEY = 'reunion123_agente_hist';
+    let history = [];
+    try { history = JSON.parse(sessionStorage.getItem(HIST_KEY) || '[]'); } catch (e) { history = []; }
+    let busy = false;
+    let info = null;
+
+    const fab = document.createElement('button');
+    fab.className = 'agente-fab no-print';
+    fab.type = 'button';
+    fab.title = 'Pregúntale al asistente';
+    fab.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.2-2.3c1 .2 2.1.3 3.2.3 5.5 0 10-3.6 10-8s-4.5-8-10-8zm-4 9.2a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4zm4 0a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4zm4 0a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4z"/></svg>';
+    const panel = document.createElement('div');
+    panel.className = 'agente-panel no-print';
+    panel.hidden = true;
+    panel.innerHTML = `
+      <div class="agente-head"><span>Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Nueva conversación">Nueva</button><button type="button" data-close title="Cerrar">✕</button></span></div>
+      <div class="agente-msgs"></div>
+      <form class="agente-form">
+        <input type="password" class="agente-pass" placeholder="Contraseña" autocomplete="off" hidden>
+        <div class="agente-row"><textarea rows="2" placeholder="Pregunta sobre Reunion o Requerimiento Vs Proyeccion…"></textarea><button type="submit">Enviar</button></div>
+      </form>`;
+    document.body.appendChild(fab);
+    document.body.appendChild(panel);
+    const msgs = panel.querySelector('.agente-msgs');
+    const form = panel.querySelector('form');
+    const input = panel.querySelector('textarea');
+    const pass = panel.querySelector('.agente-pass');
+
+    function md(text) {
+      const lines = escapeHtml(String(text || '')).split('\n');
+      const out = [];
+      let i = 0;
+      const inline = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+      while (i < lines.length) {
+        const line = lines[i];
+        if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+          const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()));
+          let html = '<table><tr>' + cells(line).map(c => `<th>${c}</th>`).join('') + '</tr>';
+          i += 2;
+          while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { html += '<tr>' + cells(lines[i]).map(c => `<td>${c}</td>`).join('') + '</tr>'; i++; }
+          out.push(html + '</table>');
+          continue;
+        }
+        if (/^\s*[-*] /.test(line)) {
+          let html = '<ul>';
+          while (i < lines.length && /^\s*[-*] /.test(lines[i])) { html += `<li>${inline(lines[i].replace(/^\s*[-*] /, ''))}</li>`; i++; }
+          out.push(html + '</ul>');
+          continue;
+        }
+        if (/^#{1,4} /.test(line)) { out.push(`<div class="agente-h">${inline(line.replace(/^#+ /, ''))}</div>`); i++; continue; }
+        out.push(line.trim() ? `<p>${inline(line)}</p>` : '');
+        i++;
+      }
+      return out.join('');
+    }
+    function render() {
+      msgs.innerHTML = history.length ? '' : '<div class="agente-empty">Pregúntame por inventario, pedidos, requerimiento, presupuesto o por qué algo no cuadra.<br><br>Ej.: “¿Cuánto inventario hay de ASTER MATSUMOTO?”</div>';
+      for (const m of history) {
+        const div = document.createElement('div');
+        div.className = 'agente-msg ' + (m.role === 'user' ? 'agente-user' : m.error ? 'agente-bot agente-error' : 'agente-bot');
+        if (m.role === 'user') div.textContent = m.text; else div.innerHTML = md(m.text);
+        msgs.appendChild(div);
+      }
+      if (busy) { const d = document.createElement('div'); d.className = 'agente-msg agente-bot agente-wait'; d.innerHTML = '<span></span><span></span><span></span>'; msgs.appendChild(d); }
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+    function save() { try { sessionStorage.setItem(HIST_KEY, JSON.stringify(history.slice(-30))); } catch (e) { /* lleno */ } }
+    async function open() {
+      panel.hidden = false;
+      fab.classList.add('agente-open');
+      render();
+      input.focus();
+      try { info = await (await fetch('/api/agente', { cache: 'no-store' })).json(); } catch (e) { info = null; }
+      pass.hidden = !(info && info.passwordRequired && !sessionStorage.getItem(PASS_KEY));
+      if (info && info.enabled === false && !history.length) msgs.innerHTML = '<div class="agente-empty">El asistente no está configurado (falta la clave de la API en el servidor).</div>';
+    }
+    fab.addEventListener('click', () => (panel.hidden ? open() : (panel.hidden = true, fab.classList.remove('agente-open'))));
+    panel.querySelector('[data-close]').addEventListener('click', () => { panel.hidden = true; fab.classList.remove('agente-open'); });
+    panel.querySelector('[data-new]').addEventListener('click', () => { if (busy) return; history = []; save(); render(); input.focus(); });
+    // que las teclas del chat no lleguen a la hoja
+    panel.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.target === input && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+      if (e.key === 'Escape') { panel.hidden = true; fab.classList.remove('agente-open'); }
+    });
+    ['keyup', 'keypress', 'paste', 'copy', 'cut', 'mousedown'].forEach(t => panel.addEventListener(t, e => e.stopPropagation()));
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text || busy) return;
+      if (!pass.hidden && pass.value) sessionStorage.setItem(PASS_KEY, pass.value);
+      const password = sessionStorage.getItem(PASS_KEY) || '';
+      if (info && info.passwordRequired && !password) { pass.hidden = false; pass.focus(); return; }
+      history.push({ role: 'user', text });
+      input.value = '';
+      busy = true; render(); save();
+      try {
+        const response = await fetch('/api/agente', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Inventario-Password': encodeURIComponent(password) },
+          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet } })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          sessionStorage.removeItem(PASS_KEY);
+          pass.value = ''; pass.hidden = false;
+          history.pop(); input.value = text;
+          history.push({ role: 'assistant', text: 'Contraseña incorrecta. Escríbela de nuevo.', error: true });
+        } else if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
+        else { history.push({ role: 'assistant', text: data.text }); pass.hidden = true; }
+      } catch (err) {
+        history.push({ role: 'assistant', text: 'No se pudo conectar con el servidor.', error: true });
+      } finally {
+        busy = false; save(); render(); input.focus();
+      }
+    });
+  })();
+
   init();
 })();
