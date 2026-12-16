@@ -1,8 +1,8 @@
 'use strict';
 // Asistente (icono de chat): contesta preguntas sobre Reunion 123 y Requerimiento Vs Proyeccion.
 // SOLO LECTURA: sus herramientas leen los libros que el servidor tiene en memoria; ninguna escribe.
-// Modelos: Haiku contesta lo sencillo; si la pregunta es complicada (él mismo lo decide con la
-// herramienta pasar_a_experto, se atora o rechaza), la pregunta empieza de nuevo con Sonnet.
+// Modelos: Haiku contesta todo (USA_SONNET = false). Con USA_SONNET = true, si la pregunta es complicada
+// (él mismo lo decide con la herramienta pasar_a_experto, se atora o rechaza) empieza de nuevo con Sonnet.
 // Necesita ANTHROPIC_API_KEY en .env.
 
 const Anthropic = require('@anthropic-ai/sdk');
@@ -13,7 +13,8 @@ const DashOps = require('./dashOps');
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = 'claude-sonnet-5-5';
-const HAIKU_MAX_ROUNDS = 6;
+const USA_SONNET = false; // true = Haiku puede pasar las preguntas difíciles a Sonnet (más caro)
+const HAIKU_MAX_ROUNDS = USA_SONNET ? 6 : 16;
 const SONNET_MAX_ROUNDS = 16;
 const RESULT_MAX_CHARS = 24000;
 const BOOKS = { reunion: 'Reunion 123', rvp: 'Requerimiento Vs Proyeccion' };
@@ -546,7 +547,7 @@ async function ask(history, ctx) {
   const spend = { usd: 0, models: {} };
   let answer;
   try {
-    const first = await loop(client, HAIKU, clean.map(m => ({ ...m })), ctx, { canEscalate: true, maxRounds: HAIKU_MAX_ROUNDS, spend });
+    const first = await loop(client, HAIKU, clean.map(m => ({ ...m })), ctx, { canEscalate: USA_SONNET, maxRounds: HAIKU_MAX_ROUNDS, spend });
     answer = first.escalate
       ? (await loop(client, SONNET, clean.map(m => ({ ...m })), ctx, { canEscalate: false, maxRounds: SONNET_MAX_ROUNDS, spend })).text
       : first.text;
