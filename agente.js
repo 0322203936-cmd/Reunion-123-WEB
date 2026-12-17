@@ -564,4 +564,8 @@ async function ask(history, ctx) {
   return { text: answer, acciones: ctx.acciones || [] };
 }
 
-module.exports = { ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool };
+module.exports = {
+  ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool,
+  // para agente_codex.js (mismo asistente con Codex): instrucciones, herramientas y recorte de resultados
+  SYSTEM, TOOLS, BOOKS, clip
+};

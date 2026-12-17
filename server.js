@@ -11,6 +11,10 @@ const CosechaCor = require('./cosechaCor');
 const AppendBuilder = require('./appendBuilder');
 const Presupuesto = require('./presupuesto');
 const Agente = require('./agente');
+const AgenteCodex = require('./agente_codex');
+// Motor del asistente: AGENTE_MOTOR=codex en .env usa Codex (cuenta de ChatGPT del servidor); si no, Claude (API)
+// (se lee en cada pregunta: .env se carga más abajo)
+const agenteMotor = () => (String(process.env.AGENTE_MOTOR || 'claude').trim().toLowerCase() === 'codex' ? AgenteCodex : Agente);
 const SimOps = require('./simOps');
 const simBase = { key: null, sheet: null, ppto: undefined, pptoSeq: 0 }; // Append sin simulación (/api/simular)
 const NeonStore = require('./neonStore');
@@ -1822,15 +1826,30 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
 
   // Asistente (icono de chat): lee Reunion y Requerimiento Vs Proyeccion, simula y arma dashboards que
   // solo viven en la PC de quien pregunta (agente.js). Lo usan todos, sin contraseña: el gasto lo cuida
-  // el tope diario de agente.js. Necesita ANTHROPIC_API_KEY en .env.
+  // el tope diario de agente.js. Necesita ANTHROPIC_API_KEY en .env (o AGENTE_MOTOR=codex: agente_codex.js).
   if (pathname === '/api/agente' && req.method === 'GET') {
-    return sendJson(res, 200, { enabled: Agente.enabled(), passwordRequired: false });
+    return sendJson(res, 200, { enabled: agenteMotor().enabled(), passwordRequired: false });
+  }
+  // Codex (agente_codex.js -> codex_mcp.js) pide aquí cada herramienta. Solo desde esta misma máquina y
+  // con la clave de una pregunta que esté en curso.
+  if (pathname === '/api/agente/herramienta' && req.method === 'POST') {
+    const ip = String(req.socket.remoteAddress || '');
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) return sendJson(res, 403, { error: 'Solo local' });
+    let body;
+    try { body = JSON.parse(await readRequestBody(req, 1024 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Petición inválida' }); }
+    try {
+      return sendJson(res, 200, { text: await AgenteCodex.herramienta(body.clave, String(body.name || ''), body.args) });
+    } catch (error) {
+      if (error && error.status === 403) return sendJson(res, 403, { error: error.message });
+      return sendJson(res, 200, { text: String((error && error.message) || error), isError: true });
+    }
   }
   if (pathname === '/api/agente' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readRequestBody(req, 1024 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Pregunta inválida' }); }
     try {
-      const result = await Agente.ask(body.messages, {
+      const result = await agenteMotor().ask(body.messages, {
+        baseUrl: `http://127.0.0.1:${PORT}`,
         loadBook: k => loadWorkbook(k),
         view: body.view && typeof body.view === 'object' ? {
           libro: String(body.view.libro || ''),
