@@ -106,7 +106,8 @@
     const rowDays = new Map(); // Reunion row -> Map(serial -> req) for the extra days
     const allDates = new Set();
     for (let r = 3; r <= last; r++) {
-      const m = SUMIFS_RE.exec(String((cells[`${reqCol}${r}`] || {}).f || ''));
+      // "+SUMIFS(..., $A5&" ")" (same name with a trailing space) adds nothing here: keys are trimmed
+      const m = SUMIFS_RE.exec(String((cells[`${reqCol}${r}`] || {}).f || '').replace(/\+\s*SUMIFS\([^()]*&\s*"\s+"\s*\)\s*$/i, ''));
       if (!m) continue;
       const [, sumC, r1, r2, dateC, keyC, aRow] = m;
       const days = indexOf(sumC, dateC, keyC, Number(r1), Number(r2)).get(low((cells[`A${aRow}`] || {}).v));
