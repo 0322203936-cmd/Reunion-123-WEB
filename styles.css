@@ -2765,3 +2765,21 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .agente-fab, .agente-head, .agente-user, .agente-row button { background: #074c73; }
 .agente-fab:hover, .agente-fab.agente-open { background: #0a5d8a; }
 .agente-tabs button.active { color: #074c73; border-bottom-color: #074c73; }
+
+/* ---- Color de pestaña por tipo de hoja (2026-12-18), versión fuerte. Regla por nombre en app.js tabGroup().
+   gris = datos que se llenan solos, azul = trabajo, ámbar = reportes, rojo = pruebas.
+   La pestaña activa queda blanca con una raya del color de su grupo. Para quitarlo basta con borrar este bloque. ---- */
+.sheet-tab.tab-datos   { background: #6b7782; border-color: #6b7782; color: #ffffff; }
+.sheet-tab.tab-trabajo { background: #1f6fa3; border-color: #1f6fa3; color: #ffffff; }
+.sheet-tab.tab-reporte { background: #b7801a; border-color: #b7801a; color: #ffffff; }
+.sheet-tab.tab-prueba  { background: #a84040; border-color: #a84040; color: #ffffff; }
+.sheet-tab.tab-datos:hover   { background: #5d6872; }
+.sheet-tab.tab-trabajo:hover { background: #1a6091; }
+.sheet-tab.tab-reporte:hover { background: #a37116; }
+.sheet-tab.tab-prueba:hover  { background: #963838; }
+.sheet-tab[class*="tab-"]:not(.active) .sheet-tab-close { color: rgba(255, 255, 255, 0.85); }
+.sheet-tab.active[class*="tab-"] { background: #ffffff; border-color: #cbd5e1; border-top-width: 3px; }
+.sheet-tab.active.tab-datos   { color: #4a555f; border-top-color: #6b7782; }
+.sheet-tab.active.tab-trabajo { color: #165a87; border-top-color: #1f6fa3; }
+.sheet-tab.active.tab-reporte { color: #7a5410; border-top-color: #b7801a; }
+.sheet-tab.active.tab-prueba  { color: #8a3030; border-top-color: #a84040; }

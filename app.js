@@ -1711,6 +1711,25 @@
     return (workbook.sheetOrder || Object.keys(workbook.sheets)).filter(n => workbook.sheets[n] && !workbook.sheets[n].hidden);
   }
 
+  // tab color by kind of sheet (by name, so new weeks get theirs): datos = filled by the system, trabajo = where
+  // they work, reporte = pivots / reports, prueba = tests. Other names keep the plain tab.
+  function tabGroup(name) {
+    const n = String(name).trim();
+    if (WB_KEY === 'reunion') {
+      if (n === 'Reunion') return 'trabajo';
+      if (n === 'Inventario' || n === 'PegarData') return 'datos';
+    } else if (WB_KEY === 'cosecha') {
+      if (/^P Cosecha/i.test(n)) return 'trabajo';
+      if (/^TD/i.test(n)) return 'reporte';
+    } else if (WB_KEY === 'rvp') {
+      if (n === 'Append') return 'datos';
+      if (n === 'Proyeccion-Requerimiento' || n === 'compra de flor') return 'trabajo';
+      if (/^Weeks x FechaProduccion/i.test(n) || n === 'Table Galleria') return 'reporte';
+      if (n === 'Probando') return 'prueba';
+    }
+    return '';
+  }
+
   function renderSheetTabs() {
     // "↺ Restablecer vista" (top bar) only on Probando and Weeks x FechaProduccion Orders (pivot.js resetView)
     const resetBtn = document.getElementById('btnResetPivot');
@@ -1719,8 +1738,8 @@
     const canDelete = order.length > 1;
     sheetTabsList.innerHTML = order
       .map(
-        name => `<div class="sheet-tab${name === activeSheet ? ' active' : ''}" data-sheet="${escapeHtml(name)}" draggable="true" title="Click to open • Double-click to rename • Right-click for options • Drag to move">
-          <span class="tab-color-dot"${workbook.sheets[name].tabColor ? ` style="background:${escapeHtml(workbook.sheets[name].tabColor)}"` : ''}></span>
+        name => `<div class="sheet-tab${name === activeSheet ? ' active' : ''}${tabGroup(name) ? ` tab-${tabGroup(name)}` : ''}" data-sheet="${escapeHtml(name)}" draggable="true" title="Click to open • Double-click to rename • Right-click for options • Drag to move">
+          ${workbook.sheets[name].tabColor ? `<span class="tab-color-dot" style="background:${escapeHtml(workbook.sheets[name].tabColor)}"></span>` : ''}
           <span class="sheet-tab-label">${escapeHtml(name)}</span>
           ${canDelete ? `<span class="sheet-tab-close" data-delete-sheet="${escapeHtml(name)}" title="Delete sheet ${escapeHtml(name)}">×</span>` : ''}
         </div>`
