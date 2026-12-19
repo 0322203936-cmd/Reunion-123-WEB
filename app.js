@@ -1038,7 +1038,7 @@
     if (!quiet && Date.now() - lockToastAt > 1500) {
       lockToastAt = Date.now();
       showToast(names.some(isProbandoLocked) ? 'Probando se calcula solo y no se edita. El Min: doble clic en su celda'
-        : 'Reunion se llena sola desde Plan de cosecha. Para editar: Ocultar ▾ → Desbloquear página', true);
+        : 'Reunion se llena sola desde Plan de cosecha. Para editar: Ocultar → Desbloquear página', true);
     }
     return true;
   }
