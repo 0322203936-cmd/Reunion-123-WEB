@@ -5475,6 +5475,52 @@
       }
       return out.join('');
     }
+    // copies one answer with its format (text + HTML), so tables paste into Excel as columns
+    function copyAnswer(el, btn) {
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      sel.removeAllRanges();
+      btn.textContent = ok ? 'Copiado ✓' : 'No se pudo';
+      setTimeout(() => { btn.textContent = 'Copiar'; }, 1500);
+    }
+    // size: drag the left edge, the top edge or the top-left corner; remembered on this PC
+    const SIZE_KEY = 'reunion123_agente_size';
+    const clampSize = (w, h) => [Math.max(320, Math.min(w, window.innerWidth - 36)), Math.max(300, Math.min(h, window.innerHeight - 156))];
+    try {
+      const s = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+      if (s && s.w && s.h) { const [w, h] = clampSize(s.w, s.h); panel.style.width = w + 'px'; panel.style.height = h + 'px'; }
+    } catch (e) { /* ignore */ }
+    for (const side of ['l', 't', 'tl']) {
+      const grip = document.createElement('div');
+      grip.className = 'agente-rsz agente-rsz-' + side;
+      grip.title = 'Jala para agrandar';
+      panel.appendChild(grip);
+      grip.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const x0 = e.clientX, y0 = e.clientY, w0 = panel.offsetWidth, h0 = panel.offsetHeight;
+        document.body.classList.add('agente-resizing');
+        const move = ev => {
+          const [w, h] = clampSize(side === 't' ? w0 : w0 + (x0 - ev.clientX), side === 'l' ? h0 : h0 + (y0 - ev.clientY));
+          panel.style.width = w + 'px';
+          panel.style.height = h + 'px';
+        };
+        const up = () => {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', up);
+          document.body.classList.remove('agente-resizing');
+          try { localStorage.setItem(SIZE_KEY, JSON.stringify({ w: panel.offsetWidth, h: panel.offsetHeight })); } catch (err) { /* ignore */ }
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+      });
+    }
     const fecha = iso => { try { return new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
     function render() {
       panel.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -5487,7 +5533,12 @@
       for (const m of history) {
         const div = document.createElement('div');
         div.className = 'agente-msg ' + (m.role === 'user' ? 'agente-user' : m.error ? 'agente-bot agente-error' : 'agente-bot');
-        if (m.role === 'user') div.textContent = m.text; else div.innerHTML = md(m.text);
+        if (m.role === 'user') div.textContent = m.text;
+        else if (m.error) div.innerHTML = md(m.text);
+        else {
+          div.innerHTML = `<div class="agente-txt">${md(m.text)}</div><button type="button" class="agente-copy" title="Copiar la respuesta (las tablas se pegan en Excel con sus columnas)">Copiar</button>`;
+          div.querySelector('.agente-copy').addEventListener('click', e => copyAnswer(div.querySelector('.agente-txt'), e.currentTarget));
+        }
         msgs.appendChild(div);
       }
       if (busy) { const d = document.createElement('div'); d.className = 'agente-msg agente-bot agente-wait'; d.innerHTML = '<span></span><span></span><span></span>'; msgs.appendChild(d); }

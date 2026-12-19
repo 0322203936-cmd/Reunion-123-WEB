@@ -2677,6 +2677,14 @@ body.pv-panel-open.pv-panel-min .pv-dg-panel { right: 40px; }
 .agente-row { display: flex; gap: 6px; }
 .agente-row textarea { flex: 1; resize: none; padding: 6px 8px; border: 1px solid #bbb; border-radius: 4px; font: 13px "Segoe UI", Arial, sans-serif; }
 .agente-row button { border: 0; background: #217346; color: #fff; border-radius: 4px; padding: 0 14px; cursor: pointer; font-weight: 600; }
+.agente-msgs { user-select: text; -webkit-user-select: text; cursor: auto; }
+.agente-copy { display: block; margin: 6px 0 0 auto; background: #fff; border: 1px solid #c9d1d9; color: #217346; border-radius: 4px; padding: 1px 8px; font-size: 11px; cursor: pointer; user-select: none; }
+.agente-copy:hover { background: #eef3f0; }
+.agente-rsz { position: absolute; z-index: 2; }
+.agente-rsz-l { left: 0; top: 12px; bottom: 0; width: 6px; cursor: ew-resize; }
+.agente-rsz-t { top: 0; left: 12px; right: 0; height: 5px; cursor: ns-resize; }
+.agente-rsz-tl { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+body.agente-resizing, body.agente-resizing * { user-select: none !important; }
 @media print { .agente-fab, .agente-panel { display: none !important; } }
 
 /* ---- Simulación (sim.js): solo en esta PC, no se guarda ---- */
