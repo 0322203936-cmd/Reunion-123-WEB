@@ -2752,3 +2752,16 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .agente-item button{border:0;background:none;cursor:pointer;font-size:14px;padding:2px 4px;opacity:.7}
 .agente-item button:hover{opacity:1}
 .agente-panel [hidden]{display:none!important}
+
+/* ---- Tema azul petróleo (2026-12-18): barras de arriba y abajo, libro activo, pestaña activa y asistente.
+   Para regresar al verde basta con borrar este bloque. La selección de celdas y lo demás sigue verde. ---- */
+.excel-titlebar { background: #074c73; }
+.wb-switch a { color: #b9d3e3; }
+.wb-switch a.active { background: #ffffff; color: #074c73; }
+.top-util-btn { background: transparent; border-color: #2f6f93; color: #e8eef7; }
+.top-util-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.excel-statusbar { background: #074c73; color: #b9d3e3; }
+.sheet-tab.active { color: #074c73; border-top-color: #074c73; }
+.agente-fab, .agente-head, .agente-user, .agente-row button { background: #074c73; }
+.agente-fab:hover, .agente-fab.agente-open { background: #0a5d8a; }
+.agente-tabs button.active { color: #074c73; border-bottom-color: #074c73; }
