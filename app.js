@@ -376,6 +376,8 @@
     if (btnActualizarInventario) btnActualizarInventario.hidden = WB_KEY !== 'reunion';
     const btnInventarioViernes = document.getElementById('btnActualizarInventarioViernes');
     if (btnInventarioViernes) btnInventarioViernes.hidden = WB_KEY !== 'reunion';
+    // their "Última: ..." labels belong to those buttons: only in Reunion
+    document.querySelectorAll('.update-last').forEach(el => { el.hidden = WB_KEY !== 'reunion'; });
     updateStatusMetrics();
     window.dispatchEvent(new CustomEvent('mauri:workbook-switch', { detail: { key: WB_KEY } }));
   }
@@ -1327,6 +1329,7 @@
       label.className = 'update-last no-print';
       button.insertAdjacentElement('afterend', label);
     }
+    label.hidden = WB_KEY !== 'reunion';
     const rows = n => (Number.isFinite(Number(n)) ? `${Number(n).toLocaleString('es-MX')} ${unit}` : '');
     if (state.status === 'failed') {
       label.classList.add('update-failed');
