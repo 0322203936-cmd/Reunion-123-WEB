@@ -4426,48 +4426,144 @@
     const list = sinCajasOrders();
     if (!list) { showToast('Esta página no tiene PegarData', true); return; }
     document.querySelector('.sc-overlay')?.remove();
+    const COLS = ['Cliente', 'No.', 'Load Date', 'Fecha Producción'];
+    // text shown per column, and the value used to sort it (dates sort by their serial)
+    const text = (o) => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)];
+    const sortKey = (o, k) => k === 2 ? Number(o.load) || 0 : k === 3 ? Number(o.prod) || 0 : text(o)[k];
+    const filters = [null, null, null, null]; // per column: Set of allowed texts, or null = all
+    let order = list.map((o, i) => i);
+    let menu = null;
+
     const ov = document.createElement('div');
     ov.className = 'sc-overlay';
-    const rows = list.map((o, i) => `<tr data-i="${i}" title="Ir a la fila ${o.row} de PegarData"><td>${escapeHtml(o.cliente)}</td><td>${escapeHtml(o.no)}</td><td>${sinCajasDate(o.load)}</td><td>${sinCajasDate(o.prod)}</td></tr>`).join('');
     ov.innerHTML = `<div class="sc-dialog" role="dialog" aria-label="Órdenes sin caja">
       <div class="sc-head"><span class="sc-title">Órdenes sin caja</span>
         <button class="sc-copy" type="button">Copiar</button>
         <button class="sc-close" type="button" title="Cerrar (Esc)">×</button></div>
-      <div class="sc-body">${list.length ? `<table class="sc-table"><thead><tr><th>Cliente</th><th>No.</th><th>Load Date</th><th>Fecha Producción</th></tr><tr class="sc-filters">${['Cliente','No.','Load Date','Fecha Producción'].map((n, k) => `<th><input type="text" data-f="${k}" placeholder="Filtrar" title="Filtrar ${n}" autocomplete="off"></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`
+      <div class="sc-body">${list.length ? `<table class="sc-table"><thead><tr>${COLS.map((n, k) => `<th><span>${n}</span><button type="button" class="sc-af-btn" data-k="${k}" title="Filtro">▾</button></th>`).join('')}</tr></thead><tbody></tbody></table>`
         : '<div class="sc-empty">Todas las órdenes de PegarData tienen caja.</div>'}</div>
       <div class="sc-foot">Columna Caja vacía en PegarData (sin las filas Temp). Pica un renglón para ir a esa orden.</div>
     </div>`;
-    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+    const tbody = ov.querySelector('tbody');
+    const passes = (o, skip = -1) => text(o).every((t, k) => k === skip || !filters[k] || filters[k].has(t));
+    const shown = () => order.map(i => list[i]).filter(o => passes(o));
+    const draw = () => {
+      if (!tbody) return;
+      tbody.innerHTML = order.filter(i => passes(list[i])).map(i => {
+        const t = text(list[i]);
+        return `<tr data-i="${i}" title="Ir a la fila ${list[i].row} de PegarData">${t.map(x => `<td>${escapeHtml(x)}</td>`).join('')}</tr>`;
+      }).join('');
+      ov.querySelectorAll('.sc-af-btn').forEach(b => {
+        const on = !!filters[Number(b.dataset.k)];
+        b.classList.toggle('active', on);
+        b.textContent = on ? '⏷' : '▾';
+      });
+    };
+    const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+    const openMenu = (btn) => {
+      const k = Number(btn.dataset.k);
+      if (menu && menu.dataset.k === String(k)) { closeMenu(); return; }
+      closeMenu();
+      // values left by the other columns' filters (like Excel)
+      const vals = [];
+      const seen = new Set();
+      [...list].sort((a, b) => { const x = sortKey(a, k), y = sortKey(b, k); return typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'es', { numeric: true }); })
+        .forEach(o => { if (!passes(o, k)) return; const t = text(o)[k]; if (!seen.has(t)) { seen.add(t); vals.push(t); } });
+      const cur = filters[k];
+      menu = document.createElement('div');
+      menu.className = 'af-menu sc-af-menu no-print';
+      menu.dataset.k = String(k);
+      menu.innerHTML = `
+        <button type="button" class="af-action" data-act="asc">↑ Ordenar de A a Z</button>
+        <button type="button" class="af-action" data-act="desc">↓ Ordenar de Z a A</button>
+        <div class="af-sep"></div>
+        <button type="button" class="af-action" data-act="clear" ${cur ? '' : 'disabled'}>✕ Borrar filtro de "${escapeHtml(COLS[k])}"</button>
+        <div class="af-sep"></div>
+        <input type="search" class="af-search" placeholder="Buscar" autocomplete="off" />
+        <div class="af-list">
+          <label class="af-item af-all"><input type="checkbox" data-all /> (Seleccionar todo)</label>
+          ${vals.map((t, i) => `<label class="af-item" data-text="${escapeHtml(t.toLowerCase())}"><input type="checkbox" data-v="${i}" ${!cur || cur.has(t) ? 'checked' : ''} /> ${escapeHtml(t || '(Vacías)')}</label>`).join('')}
+        </div>
+        <div class="af-footer">
+          <button type="button" class="af-ok" data-act="ok">Aceptar</button>
+          <button type="button" class="af-cancel" data-act="cancel">Cancelar</button>
+        </div>`;
+      document.body.appendChild(menu);
+      const r = btn.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(window.innerWidth - 268, r.left))}px`;
+      menu.style.top = `${Math.max(8, Math.min(window.innerHeight - 430, r.bottom + 2))}px`;
+      const boxes = () => [...menu.querySelectorAll('[data-v]')];
+      const visible = () => boxes().filter(b => b.closest('.af-item').style.display !== 'none');
+      const allBox = menu.querySelector('[data-all]');
+      const syncAll = () => {
+        const v = visible();
+        allBox.checked = v.length > 0 && v.every(b => b.checked);
+        allBox.indeterminate = !allBox.checked && v.some(b => b.checked);
+      };
+      syncAll();
+      allBox.addEventListener('change', () => { visible().forEach(b => { b.checked = allBox.checked; }); syncAll(); });
+      menu.querySelector('.af-list').addEventListener('change', (e) => { if (!e.target.matches('[data-all]')) syncAll(); });
+      const search = menu.querySelector('.af-search');
+      search.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') return;
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); menu.querySelector('[data-act="ok"]').click(); }
+      });
+      search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        boxes().forEach(b => {
+          const item = b.closest('.af-item');
+          const hit = !q || item.dataset.text.includes(q);
+          item.style.display = hit ? '' : 'none';
+          if (q) b.checked = hit; // like Excel: searching checks only what matches
+        });
+        syncAll();
+      });
+      menu.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (!act) return;
+        if (act === 'asc' || act === 'desc') {
+          const dir = act === 'asc' ? 1 : -1;
+          order = [...order].sort((a, b) => {
+            const x = sortKey(list[a], k), y = sortKey(list[b], k);
+            return dir * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'es', { numeric: true }));
+          });
+        } else if (act === 'clear') {
+          filters[k] = null;
+        } else if (act === 'ok') {
+          const checked = boxes().filter(b => b.checked).map(b => vals[Number(b.dataset.v)]);
+          filters[k] = checked.length === vals.length ? null : new Set(checked);
+        }
+        closeMenu();
+        draw();
+      });
+      search.focus();
+    };
+
+    const close = () => { closeMenu(); ov.remove(); window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onDown, true); };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation(); e.preventDefault();
+      if (menu) closeMenu(); else close();
+    };
+    const onDown = (e) => {
+      if (menu && !menu.contains(e.target) && !e.target.closest('.sc-af-btn')) closeMenu();
+    };
     window.addEventListener('keydown', onKey, true);
+    window.addEventListener('mousedown', onDown, true);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
     ov.querySelector('.sc-close').addEventListener('click', close);
+    ov.querySelectorAll('.sc-af-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); openMenu(b); }));
     ov.querySelector('.sc-copy').addEventListener('click', async () => {
-      const text = ['Cliente\tNo.\tLoad Date\tFecha Producción', ...shown().map(o => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)].join('\t'))].join('\n');
-      try { await navigator.clipboard.writeText(text); }
+      const txt = [COLS.join('\t'), ...shown().map(o => text(o).join('\t'))].join('\n');
+      try { await navigator.clipboard.writeText(txt); }
       catch (e) {
-        const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+        const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
         try { document.execCommand('copy'); } catch (e2) { /* nothing */ } ta.remove();
       }
       showToast('Lista copiada: pégala en Excel o en un correo');
     });
-    // filters: one box per column, "contains", case ignored; Copiar takes only what is shown
-    const shown = () => {
-      const trs = [...ov.querySelectorAll('tbody tr[data-i]')];
-      return trs.filter(tr => !tr.hidden).map(tr => list[Number(tr.dataset.i)]);
-    };
-    const cellText = (o) => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)].map(t => String(t).toLowerCase());
-    ov.querySelectorAll('.sc-filters input').forEach(inp => {
-      inp.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
-      inp.addEventListener('input', () => {
-        const fs = [...ov.querySelectorAll('.sc-filters input')].map(x => x.value.trim().toLowerCase());
-        ov.querySelectorAll('tbody tr[data-i]').forEach(tr => {
-          const t = cellText(list[Number(tr.dataset.i)]);
-          tr.hidden = !fs.every((f, k) => !f || t[k].includes(f));
-        });
-      });
-    });
-    ov.querySelector('tbody')?.addEventListener('click', (e) => {
+    tbody?.addEventListener('click', (e) => {
       const tr = e.target.closest('tr[data-i]');
       if (!tr) return;
       const o = list[Number(tr.dataset.i)];
@@ -4475,6 +4571,7 @@
       if (activeSheet !== 'PegarData') switchSheet('PegarData');
       if (activeSheet === 'PegarData') selectCell(o.col + o.row, false);
     });
+    draw();
     document.body.appendChild(ov);
   }
 

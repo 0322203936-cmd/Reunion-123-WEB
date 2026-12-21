@@ -2453,14 +2453,16 @@ body.pv-panel-open.pv-panel-min .spreadsheet-viewport {
 }
 .sc-table td { padding: 6px 12px; border-bottom: 1px solid #eef2f6; color: #1f2937; white-space: nowrap; }
 .sc-table tbody tr { cursor: pointer; }
-.sc-table tbody tr[hidden] { display: none; }
-.sc-filters th { padding: 4px 8px 6px; }
-.sc-filters input {
-  width: 100%; box-sizing: border-box;
-  padding: 4px 7px; border: 1px solid #cbd5e1; border-radius: 4px;
-  font-size: 12px; font-weight: 400; color: #1f2937; background: #ffffff;
+.sc-table thead th { position: relative; padding-right: 30px; }
+.sc-af-btn {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  width: 17px; height: 17px; padding: 0;
+  border: 1px solid #94a3b8; border-radius: 3px;
+  background: #ffffff; color: #334155; font-size: 9px; line-height: 1; cursor: pointer;
 }
-.sc-filters input:focus { outline: none; border-color: #074C73; box-shadow: 0 0 0 2px rgba(7,76,115,.15); }
+.sc-af-btn:hover { border-color: #074C73; background: #e8f1f7; }
+.sc-af-btn.active { background: #dbeafe; border-color: #2563eb; color: #1d4ed8; }
+.af-menu.sc-af-menu { z-index: 2100; }
 .sc-table tbody tr:hover td { background: #e8f1f7; }
 .sc-empty { padding: 24px 16px; color: #475569; font-size: 13px; }
 .sc-foot { padding: 8px 16px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 11.5px; }
