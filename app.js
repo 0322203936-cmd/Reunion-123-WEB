@@ -4382,6 +4382,86 @@
   }
 
   // opts.sticky: stays until "Cerrar" is clicked (errors of the POSCO buttons); opts.ms: how long it stays
+  // ---- Opciones > Revisar > Sin cajas: PegarData orders whose "Caja" column is empty (Temp rows left out).
+  // Read only: the list is built each time the panel opens, so after Actualizar Data it is current.
+  function sinCajasOrders() {
+    const sheet = workbook && workbook.sheets && workbook.sheets.PegarData;
+    if (!sheet) return null;
+    const cells = sheet.cells || {};
+    const val = (coord) => { const c = cells[coord]; return c && c.v != null ? c.v : ''; };
+    const col = {};
+    const maxCol = sheet.maxCol || 30;
+    for (let i = 1; i <= maxCol; i++) {
+      const name = String(val(indexToCol(i) + '1')).trim().toLowerCase();
+      if (name && !(name in col)) col[name] = indexToCol(i);
+    }
+    const C = { cliente: col['cust name'], no: col['no.'], flor: col['flor'], caja: col['caja'], load: col['load date'], prod: col['fecha produccion'] };
+    if (!C.caja || !C.no) return [];
+    const byOrder = new Map();
+    for (let r = 2; r <= (sheet.maxRow || 0); r++) {
+      const flor = String(val(C.flor + r)).trim();
+      if (!flor && !String(val(C.no + r)).trim()) continue;
+      if (flor.toLowerCase() === 'temp') continue;
+      if (String(val(C.caja + r)).trim()) continue;
+      const cliente = String(val(C.cliente + r)).trim();
+      const no = String(val(C.no + r)).trim();
+      const key = cliente + '\u0001' + no;
+      if (!byOrder.has(key)) byOrder.set(key, { cliente, no, load: val(C.load + r), prod: val(C.prod + r), row: r, col: C.no });
+    }
+    const serial = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : Infinity; };
+    return [...byOrder.values()].sort((a, b) => serial(a.load) - serial(b.load) || a.cliente.localeCompare(b.cliente) || a.no.localeCompare(b.no));
+  }
+  function sinCajasDate(v) {
+    const n = Number(v);
+    if (v === '' || !Number.isFinite(n) || n < 1) return String(v || '');
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000);
+    const p = (x) => String(x).padStart(2, '0');
+    return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  }
+  function openSinCajasPanel() {
+    if (progressiveSheets.has(progressiveSheetId(WB_KEY, 'PegarData'))) {
+      showToast('Espera unos segundos: PegarData todavía se está cargando', true);
+      return;
+    }
+    const list = sinCajasOrders();
+    if (!list) { showToast('Esta página no tiene PegarData', true); return; }
+    document.querySelector('.sc-overlay')?.remove();
+    const ov = document.createElement('div');
+    ov.className = 'sc-overlay';
+    const rows = list.map((o, i) => `<tr data-i="${i}" title="Ir a la fila ${o.row} de PegarData"><td>${escapeHtml(o.cliente)}</td><td>${escapeHtml(o.no)}</td><td>${sinCajasDate(o.load)}</td><td>${sinCajasDate(o.prod)}</td></tr>`).join('');
+    ov.innerHTML = `<div class="sc-dialog" role="dialog" aria-label="Órdenes sin caja">
+      <div class="sc-head"><span class="sc-title">Órdenes sin caja (${list.length})</span>
+        <button class="sc-copy" type="button">Copiar</button>
+        <button class="sc-close" type="button" title="Cerrar (Esc)">×</button></div>
+      <div class="sc-body">${list.length ? `<table class="sc-table"><thead><tr><th>Cliente</th><th>No.</th><th>Load Date</th><th>Fecha Producción</th></tr></thead><tbody>${rows}</tbody></table>`
+        : '<div class="sc-empty">Todas las órdenes de PegarData tienen caja.</div>'}</div>
+      <div class="sc-foot">Columna Caja vacía en PegarData (sin las filas Temp). Pica un renglón para ir a esa orden.</div>
+    </div>`;
+    const close = () => { ov.remove(); window.removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+    window.addEventListener('keydown', onKey, true);
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    ov.querySelector('.sc-close').addEventListener('click', close);
+    ov.querySelector('.sc-copy').addEventListener('click', async () => {
+      const text = ['Cliente\tNo.\tLoad Date\tFecha Producción', ...list.map(o => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)].join('\t'))].join('\n');
+      try { await navigator.clipboard.writeText(text); }
+      catch (e) {
+        const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (e2) { /* nothing */ } ta.remove();
+      }
+      showToast('Lista copiada: pégala en Excel o en un correo');
+    });
+    ov.querySelector('tbody')?.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-i]');
+      if (!tr) return;
+      const o = list[Number(tr.dataset.i)];
+      close();
+      if (activeSheet !== 'PegarData') switchSheet('PegarData');
+      if (activeSheet === 'PegarData') selectCell(o.col + o.row, false);
+    });
+    document.body.appendChild(ov);
+  }
+
   function showToast(msg, isWarn = false, opts = {}) {
     const container = document.getElementById('toastContainer');
     const el = document.createElement('div');
@@ -4493,8 +4573,13 @@
     const hideMenu = document.getElementById('hideMenu');
     document.getElementById('btnHideMenu').addEventListener('click', (e) => {
       e.stopPropagation();
+      // "Revisar > Sin cajas" only in the book that has PegarData
+      const hasPegar = !!(workbook && workbook.sheets && workbook.sheets.PegarData);
+      document.getElementById('hideMenuReviewHead').style.display = hasPegar ? '' : 'none';
+      document.getElementById('btnSinCajas').style.display = hasPegar ? '' : 'none';
       hideMenu.hidden = !hideMenu.hidden;
     });
+    document.getElementById('btnSinCajas').addEventListener('click', () => openSinCajasPanel());
     hideMenu.addEventListener('click', (e) => {
       if (e.target.closest('.hide-menu-item')) hideMenu.hidden = true;
     });

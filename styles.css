@@ -2403,6 +2403,59 @@ body.pv-panel-open.pv-panel-min .spreadsheet-viewport {
 .hide-menu-item .chk { width: 14px; color: var(--excel-green); font-weight: 700; }
 .hide-menu-item .lbl { flex: 1; }
 .hide-menu-item .key { color: #94a3b8; font-size: 11px; }
+.hide-menu-head {
+  padding: 6px 10px 2px;
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.hide-menu-head + .hide-menu-item { margin-top: 0; }
+#hideMenuReviewHead { border-top: 1px solid #e2e8f0; margin-top: 4px; padding-top: 8px; }
+
+/* Opciones > Revisar > Sin cajas (app.js openSinCajasPanel) */
+.sc-overlay {
+  position: fixed; inset: 0; z-index: 2000;
+  background: rgba(15, 23, 42, 0.35);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+.sc-dialog {
+  width: min(760px, 100%); max-height: min(720px, 100%);
+  display: flex; flex-direction: column;
+  background: #ffffff; border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.3);
+  overflow: hidden;
+}
+.sc-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px 10px 16px;
+  background: #074C73; color: #ffffff;
+}
+.sc-title { flex: 1; font-size: 14px; font-weight: 600; }
+.sc-copy {
+  padding: 5px 12px; border: 1px solid rgba(255,255,255,.5); border-radius: 5px;
+  background: transparent; color: #ffffff; font-size: 12.5px; cursor: pointer;
+}
+.sc-copy:hover { background: rgba(255,255,255,.15); }
+.sc-close {
+  width: 28px; height: 28px; border: none; border-radius: 5px;
+  background: transparent; color: #ffffff; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.sc-close:hover { background: rgba(255,255,255,.15); }
+.sc-body { flex: 1; overflow: auto; }
+.sc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.sc-table th {
+  position: sticky; top: 0;
+  background: #f1f5f9; color: #334155; font-weight: 600; text-align: left;
+  padding: 7px 12px; border-bottom: 1px solid #cbd5e1;
+}
+.sc-table td { padding: 6px 12px; border-bottom: 1px solid #eef2f6; color: #1f2937; white-space: nowrap; }
+.sc-table tbody tr { cursor: pointer; }
+.sc-table tbody tr:hover td { background: #e8f1f7; }
+.sc-empty { padding: 24px 16px; color: #475569; font-size: 13px; }
+.sc-foot { padding: 8px 16px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 11.5px; }
 /* Reunion unlocked on this page (app.js REUNION BLOQUEADA): the Ocultar button turns amber so nobody forgets */
 body.sheet-unlocked #btnHideMenu { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
 body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; font-weight: 600; }
