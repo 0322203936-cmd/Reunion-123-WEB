@@ -2422,7 +2422,7 @@ body.pv-panel-open.pv-panel-min .spreadsheet-viewport {
   padding: 16px;
 }
 .sc-dialog {
-  width: min(760px, 100%); max-height: min(720px, 100%);
+  width: min(760px, 100%); height: min(720px, 100%);
   display: flex; flex-direction: column;
   background: #ffffff; border-radius: 10px;
   box-shadow: 0 18px 48px rgba(15, 23, 42, 0.3);
@@ -2446,13 +2446,21 @@ body.pv-panel-open.pv-panel-min .spreadsheet-viewport {
 .sc-close:hover { background: rgba(255,255,255,.15); }
 .sc-body { flex: 1; overflow: auto; }
 .sc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.sc-table thead { position: sticky; top: 0; z-index: 1; }
 .sc-table th {
-  position: sticky; top: 0;
   background: #f1f5f9; color: #334155; font-weight: 600; text-align: left;
   padding: 7px 12px; border-bottom: 1px solid #cbd5e1;
 }
 .sc-table td { padding: 6px 12px; border-bottom: 1px solid #eef2f6; color: #1f2937; white-space: nowrap; }
 .sc-table tbody tr { cursor: pointer; }
+.sc-table tbody tr[hidden] { display: none; }
+.sc-filters th { padding: 4px 8px 6px; }
+.sc-filters input {
+  width: 100%; box-sizing: border-box;
+  padding: 4px 7px; border: 1px solid #cbd5e1; border-radius: 4px;
+  font-size: 12px; font-weight: 400; color: #1f2937; background: #ffffff;
+}
+.sc-filters input:focus { outline: none; border-color: #074C73; box-shadow: 0 0 0 2px rgba(7,76,115,.15); }
 .sc-table tbody tr:hover td { background: #e8f1f7; }
 .sc-empty { padding: 24px 16px; color: #475569; font-size: 13px; }
 .sc-foot { padding: 8px 16px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 11.5px; }

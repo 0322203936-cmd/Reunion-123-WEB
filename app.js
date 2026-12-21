@@ -4430,10 +4430,10 @@
     ov.className = 'sc-overlay';
     const rows = list.map((o, i) => `<tr data-i="${i}" title="Ir a la fila ${o.row} de PegarData"><td>${escapeHtml(o.cliente)}</td><td>${escapeHtml(o.no)}</td><td>${sinCajasDate(o.load)}</td><td>${sinCajasDate(o.prod)}</td></tr>`).join('');
     ov.innerHTML = `<div class="sc-dialog" role="dialog" aria-label="Órdenes sin caja">
-      <div class="sc-head"><span class="sc-title">Órdenes sin caja (${list.length})</span>
+      <div class="sc-head"><span class="sc-title">Órdenes sin caja</span>
         <button class="sc-copy" type="button">Copiar</button>
         <button class="sc-close" type="button" title="Cerrar (Esc)">×</button></div>
-      <div class="sc-body">${list.length ? `<table class="sc-table"><thead><tr><th>Cliente</th><th>No.</th><th>Load Date</th><th>Fecha Producción</th></tr></thead><tbody>${rows}</tbody></table>`
+      <div class="sc-body">${list.length ? `<table class="sc-table"><thead><tr><th>Cliente</th><th>No.</th><th>Load Date</th><th>Fecha Producción</th></tr><tr class="sc-filters">${['Cliente','No.','Load Date','Fecha Producción'].map((n, k) => `<th><input type="text" data-f="${k}" placeholder="Filtrar" title="Filtrar ${n}" autocomplete="off"></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`
         : '<div class="sc-empty">Todas las órdenes de PegarData tienen caja.</div>'}</div>
       <div class="sc-foot">Columna Caja vacía en PegarData (sin las filas Temp). Pica un renglón para ir a esa orden.</div>
     </div>`;
@@ -4443,13 +4443,29 @@
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
     ov.querySelector('.sc-close').addEventListener('click', close);
     ov.querySelector('.sc-copy').addEventListener('click', async () => {
-      const text = ['Cliente\tNo.\tLoad Date\tFecha Producción', ...list.map(o => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)].join('\t'))].join('\n');
+      const text = ['Cliente\tNo.\tLoad Date\tFecha Producción', ...shown().map(o => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)].join('\t'))].join('\n');
       try { await navigator.clipboard.writeText(text); }
       catch (e) {
         const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
         try { document.execCommand('copy'); } catch (e2) { /* nothing */ } ta.remove();
       }
       showToast('Lista copiada: pégala en Excel o en un correo');
+    });
+    // filters: one box per column, "contains", case ignored; Copiar takes only what is shown
+    const shown = () => {
+      const trs = [...ov.querySelectorAll('tbody tr[data-i]')];
+      return trs.filter(tr => !tr.hidden).map(tr => list[Number(tr.dataset.i)]);
+    };
+    const cellText = (o) => [o.cliente, o.no, sinCajasDate(o.load), sinCajasDate(o.prod)].map(t => String(t).toLowerCase());
+    ov.querySelectorAll('.sc-filters input').forEach(inp => {
+      inp.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+      inp.addEventListener('input', () => {
+        const fs = [...ov.querySelectorAll('.sc-filters input')].map(x => x.value.trim().toLowerCase());
+        ov.querySelectorAll('tbody tr[data-i]').forEach(tr => {
+          const t = cellText(list[Number(tr.dataset.i)]);
+          tr.hidden = !fs.every((f, k) => !f || t[k].includes(f));
+        });
+      });
     });
     ov.querySelector('tbody')?.addEventListener('click', (e) => {
       const tr = e.target.closest('tr[data-i]');
