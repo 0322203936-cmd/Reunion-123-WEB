@@ -2854,3 +2854,15 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .sheet-tab.active.tab-trabajo { color: #165a87; border-top-color: #1f6fa3; }
 .sheet-tab.active.tab-reporte { color: #7a5410; border-top-color: #b7801a; }
 .sheet-tab.active.tab-prueba  { color: #8a3030; border-top-color: #a84040; }
+
+/* ---- Personita del asistente (2026-12-21): assets/asistente.svg (bienvenida) y asistente-cara.svg (botón, encabezado, respuestas) ---- */
+.agente-fab, .agente-fab:hover, .agente-fab.agente-open { width: 58px; height: 58px; padding: 0; overflow: hidden; background: #dcebf4; border: 2px solid #074c73; }
+.agente-fab:hover, .agente-fab.agente-open { border-color: #0a5d8a; }
+.agente-cara { border-radius: 50%; background: #dcebf4; flex: none; }
+.agente-nombre { display: flex; align-items: center; gap: 9px; }
+.agente-hola { text-align: center; color: #4a555f; line-height: 1.5; }
+.agente-hola img { display: block; margin: -4px auto 0; width: auto; height: clamp(110px, calc(100vh - 470px), 250px); } /* fits without scrolling on short screens */
+.agente-hola-t { background: #fff; border: 1px solid #e1e4e8; border-radius: 10px; padding: 10px 12px; }
+.agente-hola-t b { color: #1d2731; }
+.agente-fila { display: flex; align-items: flex-end; gap: 7px; margin-bottom: 10px; }
+.agente-fila .agente-msg { margin: 0; min-width: 0; }

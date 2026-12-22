@@ -5627,12 +5627,14 @@
     fab.className = 'agente-fab no-print';
     fab.type = 'button';
     fab.title = 'Pregúntale al asistente';
-    fab.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.2-2.3c1 .2 2.1.3 3.2.3 5.5 0 10-3.6 10-8s-4.5-8-10-8zm-4 9.2a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4zm4 0a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4zm4 0a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4z"/></svg>';
+    // the little person with the Pacifica Farms shirt (assets/): only the face where it is small
+    const cara = size => `<img class="agente-cara" src="assets/asistente-cara.svg" width="${size}" height="${size}" alt="" draggable="false">`;
+    fab.innerHTML = cara(54);
     const panel = document.createElement('div');
     panel.className = 'agente-panel no-print';
     panel.hidden = true;
     panel.innerHTML = `
-      <div class="agente-head"><span>Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Nueva conversación">Nueva</button><button type="button" data-close title="Cerrar">✕</button></span></div>
+      <div class="agente-head"><span class="agente-nombre">${cara(30)}Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Nueva conversación">Nueva</button><button type="button" data-close title="Cerrar">✕</button></span></div>
       <div class="agente-tabs"><button type="button" data-tab="chat" class="active">Chat</button><button type="button" data-tab="convs">Conversaciones</button><button type="button" data-tab="dash">Dashboards</button></div>
       <div class="agente-msgs"></div>
       <div class="agente-list" hidden></div>
@@ -5727,7 +5729,9 @@
       listEl.hidden = tab === 'chat';
       if (tab === 'convs') return renderConvs();
       if (tab === 'dash') return renderDashes();
-      msgs.innerHTML = history.length ? '' : '<div class="agente-empty">Pregúntame por inventario, pedidos, requerimiento o presupuesto, pídeme una <b>simulación</b> (“simula 1,000 de MATRICARIA el sábado”) o un <b>dashboard</b> (“créame un dashboard de faltantes por semana”).</div>';
+      msgs.innerHTML = history.length ? '' : '<div class="agente-hola"><img src="assets/asistente.svg" width="270" height="274" alt="" draggable="false"><div class="agente-hola-t"><b>¡Hola! Soy tu asistente.</b><br>Pregúntame por inventario, pedidos, requerimiento o presupuesto, pídeme una <b>simulación</b> (“simula 1,000 de MATRICARIA el sábado”) o un <b>dashboard</b> (“créame un dashboard de faltantes por semana”).</div></div>';
+      // an answer goes with the face at its left
+      const addBot = div => { const fila = document.createElement('div'); fila.className = 'agente-fila'; fila.innerHTML = cara(28); fila.appendChild(div); msgs.appendChild(fila); };
       for (const m of history) {
         const div = document.createElement('div');
         div.className = 'agente-msg ' + (m.role === 'user' ? 'agente-user' : m.error ? 'agente-bot agente-error' : 'agente-bot');
@@ -5737,10 +5741,10 @@
           div.innerHTML = `<div class="agente-txt">${md(m.text)}</div><button type="button" class="agente-copy" title="Copiar la respuesta (las tablas se pegan en Excel con sus columnas)">Copiar</button>`;
           div.querySelector('.agente-copy').addEventListener('click', e => copyAnswer(div.querySelector('.agente-txt'), e.currentTarget));
         }
-        msgs.appendChild(div);
+        if (m.role === 'user') msgs.appendChild(div); else addBot(div);
       }
-      if (busy) { const d = document.createElement('div'); d.className = 'agente-msg agente-bot agente-wait'; d.innerHTML = '<span></span><span></span><span></span>'; msgs.appendChild(d); }
-      msgs.scrollTop = msgs.scrollHeight;
+      if (busy) { const d = document.createElement('div'); d.className = 'agente-msg agente-bot agente-wait'; d.innerHTML = '<span></span><span></span><span></span>'; addBot(d); }
+      msgs.scrollTop = history.length || busy ? msgs.scrollHeight : 0;
     }
     function renderConvs() {
       const arr = loadConvs();
