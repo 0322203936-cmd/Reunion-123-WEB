@@ -120,7 +120,8 @@ async function ask(history, ctx) {
   const v = ctx.view;
   const where = (v ? ` El usuario está viendo el libro ${Agente.BOOKS[v.libro] || v.libro}${v.hoja ? `, hoja "${v.hoja}"` : ''}.` : '')
     + (v && v.simulacion && v.simulacion.length ? ` En su pantalla hay una simulación activa: ${v.simulacion.join('; ')}.` : '')
-    + (v && v.dashboard ? ` Tiene abierto el dashboard (receta): ${JSON.stringify(v.dashboard).slice(0, 6000)}` : '');
+    + (v && v.dashboard ? ` Tiene abierto el dashboard (receta): ${JSON.stringify(v.dashboard).slice(0, 6000)}` : '')
+    + Agente.tablaTexto(ctx);
   const pregunta = clean.pop();
   const antes = clean.map(m => `${m.role === 'user' ? 'Usuario' : 'Asistente'}: ${m.text}`).join('\n\n');
   const prompt = `${Agente.SYSTEM}

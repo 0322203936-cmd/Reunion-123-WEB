@@ -1855,7 +1855,8 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
           libro: String(body.view.libro || ''),
           hoja: String(body.view.hoja || ''),
           simulacion: Array.isArray(body.view.simulacion) ? body.view.simulacion.slice(0, 20).map(x => String(x).slice(0, 150)) : [],
-          dashboard: body.view.dashboard && typeof body.view.dashboard === 'object' && JSON.stringify(body.view.dashboard).length < 20000 ? body.view.dashboard : null
+          dashboard: body.view.dashboard && typeof body.view.dashboard === 'object' && JSON.stringify(body.view.dashboard).length < 20000 ? body.view.dashboard : null,
+          tabla: body.view.tabla && typeof body.view.tabla === 'object' ? body.view.tabla : null // tabla dinámica abierta, como se ve en su PC
         } : null,
         status: async () => {
           const reunion = await loadWorkbook('reunion');

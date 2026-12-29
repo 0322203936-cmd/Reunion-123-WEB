@@ -198,8 +198,31 @@ const TOOLS = [
     }
   },
   {
+    name: 'tabla_en_pantalla',
+    description: 'La tabla dinámica que el usuario tiene abierta, EXACTAMENTE como la ve: con sus filtros propios, sus semanas y su Corte Diario o Semanal (y su simulación, si hay). Sin agrupar_por ni filtros regresa la tabla tal cual. Con agrupar_por y/o filtros suma solo las filas que cuentan en esa tabla (ej. agrupar_por ["Distribuidor"] y filtro "Flor General (Formula)" = MATRICARIA da el desglose: inventario, corte, compra, pedidos y dif).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        filtros: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              columna: { type: 'string' },
+              op: { type: 'string', enum: ['igual', 'distinto', 'contiene', 'en', 'mayor', 'menor', 'vacio', 'no_vacio'] },
+              valor: { description: 'Texto o número; para "en" una lista' }
+            },
+            required: ['columna'], additionalProperties: false
+          }
+        },
+        agrupar_por: { type: 'array', items: { type: 'string' }, description: 'Hasta 3 columnas' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
     name: 'tablas_dinamicas',
-    description: 'Muestra cómo están armadas las tablas dinámicas de un libro (hoja origen, filas, columnas, valores y filtros). Sus resultados se calculan en la página: para obtener los números, repite el cálculo con "sumar" sobre la hoja origen.',
+    description: 'Muestra cómo están armadas las tablas dinámicas de un libro (hoja origen, filas, columnas, valores y filtros guardados en el libro). Cada PC puede tener otros filtros: para la tabla que el usuario tiene abierta usa "tabla_en_pantalla". Para otra tabla, repite el cálculo con "sumar" sobre la hoja origen, desde la semana actual si tiene weekFrom, y di qué filtros usaste.',
     input_schema: { type: 'object', properties: { libro: { type: 'string', enum: Object.keys(BOOKS) } }, required: ['libro'], additionalProperties: false }
   },
   {
@@ -296,7 +319,58 @@ const ESCALATE_TOOL = {
   input_schema: { type: 'object', properties: { motivo: { type: 'string' } }, required: ['motivo'], additionalProperties: false }
 };
 
+// ---------- la tabla dinámica abierta, como la ve el usuario (la manda la página: pivot.js forAssistant) ----------
+function tablaDe(ctx) {
+  const t = ctx.view && ctx.view.tabla;
+  const r = t && t.registros;
+  const listas = r && [r.campos, r.medidas, r.valores, r.filas].every(Array.isArray) && r.valores.length === r.campos.length;
+  return listas && typeof t.tabla === 'string' ? t : null;
+}
+function vistaDe(t) {
+  return {
+    hoja: String(t.hoja || ''), corte: t.corte === 'diario' ? 'diario (la semana actual cuenta desde hoy)' : 'semanal',
+    desde_semana: t.desde_semana == null ? undefined : t.desde_semana,
+    filtros: Array.isArray(t.filtros) && t.filtros.length ? t.filtros : 'ninguno'
+  };
+}
+function tablaTexto(ctx) {
+  const t = tablaDe(ctx);
+  return t ? ` Esa hoja es una tabla dinámica y la ve así: ${JSON.stringify(vistaDe(t)).slice(0, 5000)}. Sus números salen con la herramienta tabla_en_pantalla.` : '';
+}
+function tablaEnPantalla(input, ctx) {
+  const t = tablaDe(ctx);
+  if (!t) throw new Error('El usuario no tiene abierta una tabla dinámica: usa las otras herramientas.');
+  const filtros = input.filtros || [], agrupar = (input.agrupar_por || []).slice(0, 3);
+  if (!filtros.length && !agrupar.length) return { vista: vistaDe(t), valores: t.valores, tabla: t.tabla.slice(0, 18000), nota: t.tabla.length > 18000 ? 'Tabla recortada: usa filtros o agrupar_por' : undefined };
+  const { campos, medidas, valores, filas } = t.registros;
+  const at = ref => {
+    const i = campos.findIndex(c => norm(c) === norm(ref));
+    if (i < 0) throw new Error(`No existe la columna "${ref}" en la tabla. Columnas: ${campos.join(', ')}`);
+    return i;
+  };
+  const val = (row, i) => { const v = (valores[i] || [])[row[i]]; return typeof v === 'number' && v > 30000 && v < 80000 && /fecha|date/i.test(campos[i]) ? serialToIso(v) : v; };
+  const fs2 = filtros.map(f => ({ ...f, i: at(f.columna) }));
+  const gs = agrupar.map(at);
+  const groups = new Map();
+  const total = medidas.map(() => 0);
+  for (const row of filas) {
+    if (!fs2.every(f => matches(val(row, f.i), f))) continue;
+    const key = gs.map(i => { const v = val(row, i); return v == null ? '(vacío)' : String(v).trim(); }).join(' | ');
+    if (!groups.has(key)) groups.set(key, medidas.map(() => 0));
+    const g = groups.get(key);
+    medidas.forEach((m, k) => { const n = Number(row[campos.length + k]) || 0; g[k] += n; total[k] += n; });
+  }
+  const sumas = a => Object.fromEntries(medidas.map((m, k) => [m, Math.round(a[k] * 100) / 100]));
+  const resultado = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es', { numeric: true }));
+  return {
+    vista: vistaDe(t), grupos: groups.size, total: sumas(total),
+    resultado: agrupar.length ? resultado.slice(0, 300).map(([k, g]) => ({ [agrupar.join(' | ')]: k, ...sumas(g) })) : undefined,
+    nota: groups.size > 300 ? 'Solo 300 grupos: agrega filtros' : groups.size ? undefined : 'Ninguna fila de la tabla cumple esos filtros'
+  };
+}
+
 async function runTool(name, input, ctx) {
+  if (name === 'tabla_en_pantalla') return tablaEnPantalla(input, ctx);
   if (name === 'estado_actualizaciones') return { ...(await ctx.status()), gasto_asistente: gasto() };
   if (name === 'quitar_simulacion') { (ctx.acciones || []).push({ tipo: 'restaurar' }); return { ok: true, nota: 'La página volverá a los datos reales.' }; }
   if (name === 'simular') return simular(input, ctx);
@@ -469,6 +543,8 @@ SÍ puedes hacer SIMULACIONES con la herramienta "simular" (permisos amplios: en
 SÍ puedes crear DASHBOARDS con "crear_dashboard" (ventana encima de la hoja, se guarda en la PC del usuario y se recalcula solo). Para Requerimiento vs Proyección usa la hoja Append de rvp: valor "dif" (= Total Tallos 1 - Total de tallos 2, igual que sus tablas dinámicas; negativo = falta), Total Tallos 1 = proyección/corte/inventario, Total de tallos 2 = pedidos; agrupa por "Semana Prod", "Flor General (Formula)", "STATUS", "Distribuidor"... Pocos widgets claros (3-6) es mejor que muchos.
 
 QUÉ HOJA USAR: cada pregunta trae el libro y la hoja que el usuario tiene abiertos. Si no menciona otra hoja, otro libro ni un dashboard, contesta primero con los datos de esa hoja. Si ahí no está el dato o no alcanza para contestar bien, búscalo en las demás hojas de los dos libros y di de qué hoja salió. Si el usuario nombra otra hoja o libro, usa ese. Si la pregunta sigue un tema de la conversación, continúa con ese tema aunque haya cambiado de hoja. Esta regla no cambia cómo se hacen las simulaciones ni los dashboards.
+TABLA DINÁMICA ABIERTA: si la hoja abierta es una tabla dinámica, sus números salen SOLO de "tabla_en_pantalla", que ya trae los filtros, las semanas y el corte que ve el usuario. No los recalcules con "sumar" ni con los filtros guardados del libro. El total que digas debe ser el mismo que ve en su pantalla. Si pide algo que sus filtros dejan fuera, dilo y búscalo aparte con las otras herramientas.
+"¿CUÁNTO TENGO DE X?" en una tabla con dif: agrupa por Distribuidor con el filtro de esa flor y contesta con el desglose: cada cosa que suma (Inventario, Corte, Compra, Presupuesto... solo lo que salga en su tabla), el total que tiene, los pedidos y la diferencia. Di desde qué semana y, en una línea corta, qué dejan fuera sus filtros.
 
 Lo que sabes de los libros (confírmalo con listar_hojas si dudas):
 - Reunion 123 / hoja "Reunion": una fila por flor general (título, ej. "ASTER MATSUMOTO") y debajo sus colores/productos. Columna A = flor, B = Inv (inventario, fórmula sobre la hoja Inventario), C = Min. Luego bloques por fecha con columna "Req" (requerimiento = pedidos de PegarData) y otras. Las fórmulas pueden fallar por espacios dobles en los nombres: revisa la fórmula con leer_rango con_formulas.
@@ -541,7 +617,8 @@ async function ask(history, ctx) {
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Tijuana', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
   const where = (ctx.view ? ` El usuario está viendo el libro ${BOOKS[ctx.view.libro] || ctx.view.libro}${ctx.view.hoja ? `, hoja "${ctx.view.hoja}"` : ''}.` : '')
     + (ctx.view && ctx.view.simulacion && ctx.view.simulacion.length ? ` En su pantalla hay una simulación activa: ${ctx.view.simulacion.join('; ')}.` : '')
-    + (ctx.view && ctx.view.dashboard ? ` Tiene abierto el dashboard (receta): ${JSON.stringify(ctx.view.dashboard).slice(0, 6000)}` : '');
+    + (ctx.view && ctx.view.dashboard ? ` Tiene abierto el dashboard (receta): ${JSON.stringify(ctx.view.dashboard).slice(0, 6000)}` : '')
+    + tablaTexto(ctx);
   const last = clean[clean.length - 1];
   last.content = `[Hoy es ${today}.${where}]\n${last.content}`;
 
@@ -569,5 +646,5 @@ async function ask(history, ctx) {
 module.exports = {
   ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool,
   // para agente_codex.js (mismo asistente con Codex): instrucciones, herramientas y recorte de resultados
-  SYSTEM, TOOLS, BOOKS, clip
+  SYSTEM, TOOLS, BOOKS, clip, tablaTexto
 };

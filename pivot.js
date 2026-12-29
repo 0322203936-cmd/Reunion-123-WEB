@@ -2168,5 +2168,69 @@
     App().toast('Vista restablecida');
   }
 
-  window.MauriPivot = { quiet, renderSheetsQuiet, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
+  // ---- the pivot of a sheet as THIS computer sees it, for the assistant (app.js sends it with each question):
+  //   what the book on the server does not have (personal filters, Corte Diario, a simulation on screen).
+  //   tabla: the table as drawn. registros: the rows that count in it, added up by campos and packed
+  //   (each value is an index into its list in valores); agente.js groups them (tabla_en_pantalla).
+  const ASIST_CAMPOS = ['Flor General (Formula)', 'Distribuidor', 'Semana Prod', 'STATUS', 'Cust Name', 'Fecha Produccion', 'Flor y Color', 'Descripcion'];
+  const ASIST_MEDIDAS = ['Total Tallos 1', 'Total de tallos 2'];
+  const ASIST_MAX = 600000; // characters: with more, the most detailed fields are left out
+  function forAssistant(sheetName) {
+    const p = pivots().find(x => x.sheet === sheetName);
+    if (!p) return null;
+    const mine = mineOf(p);
+    const cut = corteOf(p) === 'diario';
+    const { fields, records } = readSource(mine);
+    const passed = records.filter(r => passesFilters(mine, r, cut));
+    const data = reunionRecords(mine, passed);
+    const label = v => String(itemLabel(v)).trim();
+    const distinct = (recs, f) => [...new Map(recs.map(r => [itemKey(r[f]), label(r[f])])).values()];
+    const filtros = [];
+    for (const f of mine.filters || []) {
+      if (!f.selected || !fields.includes(f.field)) continue;
+      const on = new Set(f.selected.map(itemKey));
+      filtros.push({ campo: f.field, incluye: f.selected.map(label).slice(0, 60), deja_fuera: distinct(records.filter(r => !on.has(itemKey(r[f.field]))), f.field).slice(0, 60) });
+    }
+    for (const [field, list] of Object.entries(mine.hidden || {})) {
+      if (list && list.length && fields.includes(field)) filtros.push({ campo: field, deja_fuera: list.map(label).slice(0, 60) });
+    }
+    // both inventories picked: the table counts only Inventario (reunionRecords)
+    const friday = recs => recs.some(r => String(r.Distribuidor ?? '').trim().toUpperCase() === 'INVENTARIO VIERNES');
+    if (friday(passed) && !friday(data)) filtros.push({ campo: 'Distribuidor', deja_fuera: ['Inventario Viernes'], motivo: 'la tabla cuenta un solo inventario' });
+    const round = n => Math.round(n * 100) / 100;
+    const tabla = computeGrid(mine, cut).grid.map(row => {
+      const out = [];
+      for (let i = 0; i < (row || []).length; i++) { const v = row[i] && row[i].v; out.push(v == null ? '' : typeof v === 'number' ? round(v) : String(v).trim()); }
+      while (out.length && out[out.length - 1] === '') out.pop();
+      return out.join(' | ');
+    }).filter(Boolean).join('\n').slice(0, 60000);
+    const medidas = [...new Set([...(mine.values || []).map(v => v.field), ...ASIST_MEDIDAS])].filter(f => fields.includes(f));
+    const pack = campos => {
+      const valores = campos.map(() => []);
+      const index = campos.map(() => new Map());
+      const groups = new Map();
+      for (const rec of data) {
+        const ids = campos.map((f, i) => {
+          const k = itemKey(rec[f]);
+          if (!index[i].has(k)) { index[i].set(k, valores[i].length); valores[i].push(rec[f] == null ? null : typeof rec[f] === 'number' ? rec[f] : label(rec[f])); }
+          return index[i].get(k);
+        });
+        const key = ids.join(',');
+        let g = groups.get(key);
+        if (!g) groups.set(key, g = ids.concat(medidas.map(() => 0)));
+        medidas.forEach((m, i) => { g[campos.length + i] += Number(rec[m]) || 0; });
+      }
+      return { campos, medidas, valores, filas: [...groups.values()].map(g => g.map((n, i) => (i < campos.length ? n : round(n)))) };
+    };
+    let campos = [...new Set([...ASIST_CAMPOS, ...(mine.rows || []), ...(mine.cols || [])])].filter(f => f !== VALUES && f !== 'No.' && fields.includes(f));
+    let registros = pack(campos);
+    while (campos.length > 3 && JSON.stringify(registros).length > ASIST_MAX) { campos = campos.slice(0, -1); registros = pack(campos); }
+    return {
+      hoja: sheetName, corte: cut ? 'diario' : 'semanal', filtros,
+      desde_semana: mine.weekFrom && fields.includes(mine.weekFrom.field) ? currentWeek(mine) : null,
+      valores: (mine.values || []).map(v => v.name || v.field), tabla, registros
+    };
+  }
+
+  window.MauriPivot = { forAssistant, quiet, renderSheetsQuiet, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();

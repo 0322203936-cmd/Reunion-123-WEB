@@ -5856,10 +5856,14 @@
       busy = true; render(); save();
       try {
         const openDash = window.MauriDash ? window.MauriDash.openSpec() : null;
+        // la tabla dinámica abierta tal como se ve en esta PC (filtros propios, Corte Diario, simulación)
+        let tabla = null;
+        try { tabla = window.MauriPivot && window.MauriPivot.forAssistant ? window.MauriPivot.forAssistant(activeSheet) : null; }
+        catch (err) { console.error('Asistente: no se pudo leer la tabla', err); }
         const response = await fetch('/api/agente', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [], dashboard: openDash ? openDash.spec : null } })
+          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [], dashboard: openDash ? openDash.spec : null, tabla } })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
