@@ -67,9 +67,10 @@ function flagLookup(reunionBook, rvpBook) {
   return flor => {
     const f = upper(flor);
     if (cache.has(f)) return cache.get(f);
-    // as always (the first key containing it); not found: again without the extra spaces ("SALAL " = "SALAL")
+    // first the key written exactly like it ("ROSA" of Plan de cosecha fell in MINI ROSA, that contains it and comes
+    // before); then as always (the first key containing it); not found: again without the extra spaces ("SALAL " = "SALAL")
     const s = squash(flor);
-    const hit = rows.find(([key]) => key.includes(f)) || rows.find(row => row[2] === s) || rows.find(row => row[2].includes(s));
+    const hit = rows.find(([key]) => key === f) || rows.find(([key]) => key.includes(f)) || rows.find(row => row[2] === s) || rows.find(row => row[2].includes(s));
     const out = hit ? hit[1] : 'SIN CONSOLIDAR';
     cache.set(f, out);
     return out;
