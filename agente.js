@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const SimOps = require('./simOps');
 const DashOps = require('./dashOps');
+const PlanFaltantes = require('./planFaltantes');
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = 'claude-sonnet-5-5';
@@ -221,6 +222,20 @@ const TOOLS = [
     }
   },
   {
+    name: 'plan_faltantes',
+    description: 'Arma el PLAN para cubrir faltantes (negativos) con cantidades ya calculadas: qué sobra de la semana anterior, qué compra mover, qué bouquets cambiar de receta (cliente, ramos, flor que se quita y flor que entra), cuánto comprar y de qué colores, y qué estimados negociar. Úsala siempre que pregunten qué hacer, qué recomiendas, cómo reducir o cubrir negativos, cambiar o armar recetas. Sin flor ni semana escoge los faltantes más grandes. No necesitas saber el bouquet: ella los busca. Trabaja con toda la hoja Append sin presupuesto, no con los filtros de la tabla abierta.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        flor: { type: 'string', description: 'Opcional, ej. SUNFLOWER' },
+        semana: { type: 'integer', description: 'Opcional: Semana Prod' },
+        cuantos: { type: 'integer', description: 'Cuántos faltantes planear (1 a 5; normal 3)' },
+        para_simular: { type: 'boolean', description: 'true = cada receta trae pasos_para_simular, listos para pasarlos a la herramienta "simular"' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
     name: 'tablas_dinamicas',
     description: 'Muestra cómo están armadas las tablas dinámicas de un libro (hoja origen, filas, columnas, valores y filtros guardados en el libro). Cada PC puede tener otros filtros: para la tabla que el usuario tiene abierta usa "tabla_en_pantalla". Para otra tabla, repite el cálculo con "sumar" sobre la hoja origen, desde la semana actual si tiene weekFrom, y di qué filtros usaste.',
     input_schema: { type: 'object', properties: { libro: { type: 'string', enum: Object.keys(BOOKS) } }, required: ['libro'], additionalProperties: false }
@@ -375,6 +390,12 @@ async function runTool(name, input, ctx) {
   if (name === 'quitar_simulacion') { (ctx.acciones || []).push({ tipo: 'restaurar' }); return { ok: true, nota: 'La página volverá a los datos reales.' }; }
   if (name === 'simular') return simular(input, ctx);
   if (name === 'crear_dashboard') return crearDashboard(input, ctx);
+  if (name === 'plan_faltantes') {
+    const append = sheetOf(await ctx.loadBook('rvp'), 'Append');
+    if (!append) throw new Error('No está la hoja Append');
+    const hoy = SimOps.toSerial(todayKey());
+    return PlanFaltantes.planear(append, { ...input, hoy, semanaActual: SimOps.planWeek(hoy) });
+  }
   const libro = input.libro;
   if (!BOOKS[libro]) throw new Error('Libro desconocido');
   const book = await ctx.loadBook(libro);
@@ -550,7 +571,8 @@ PARA QUÉ LO USAN: la empresa es floricultora y vende flor con mucha anticipaci�
 - PRESUPUESTO: por ahora la empresa decidió NO usarlo. No lo cuentes como flor disponible ni recomiendes con él: en "sumar", simulaciones que expliques y dashboards pon el filtro Distribuidor distinto PRESUPUESTO. Si la tabla abierta lo incluye, da el total que se ve en pantalla y di aparte cuánto es presupuesto y cómo queda sin él. Úsalo solo si el usuario lo pide.
 - HASTA DÓNDE HAY CAPTURA: el Plan de cosecha captura unas 8 semanas, que van avanzando; la compra puede llegar a menos semanas que el corte. Si preguntan por semanas futuras, revisa en Append hasta qué Semana Prod hay CORTE y hasta cuál hay COMPRA (las semanas pasan de 52 o 53 a 1). Después de la última semana con CORTE, un dif negativo es "todavía sin capturar", NO "falta flor": di cuánto hay pedido y que aún no hay corte capturado. Si hay corte pero aún no llega la compra, dilo también.
 - QUÉ TAN SEGURO ES: separa inventario, corte y compra, y los pedidos FIRME de los ESTIMADO (columna "Status orden (Formula)"). El corte de semanas lejanas puede cambiar bastante al acercarse la fecha: avísalo en una línea si la decisión depende de él. En "sumar" sobre Append cuenta un solo inventario: INVENTARIO, no también INVENTARIO VIERNES, salvo que el usuario pida ese.
-- SI FALTA FLOR o preguntan qué hacer, si pueden ofrecer o aceptar: contesta primero sí, no o cuánto, con el dif por semana, y luego opciones en este orden, solo las que apliquen y con cantidades: 1) usar inventario (primero el más viejo, columna fecha_recibido de Inventario) o lo que sobra de la semana anterior, 2) cambiar flor o color en la receta por uno que sobre esa semana, 3) comprar, 4) ajustar pedidos ESTIMADO, 5) al final, reducir o cancelar órdenes (di cuáles). No sabes cuántos días aguanta cada flor, qué cambios acepta cada cliente, hasta cuándo se puede cancelar ni cuándo se siembra: no lo inventes; si importa, di que lo confirme el ingeniero.
+- SI FALTA FLOR o preguntan qué hacer, si pueden ofrecer o aceptar: contesta primero sí, no o cuánto, con el dif por semana, y luego las opciones de "plan_faltantes" en este orden, solo las que apliquen y con cantidades: 1) usar inventario (primero el más viejo, columna fecha_recibido de Inventario) o lo que sobra de la semana anterior, 2) cambiar flor o color en la receta por uno que sobre esa semana, 3) comprar, 4) ajustar pedidos ESTIMADO, 5) al final, reducir o cancelar órdenes (di cuáles). No sabes cuántos días aguanta cada flor, qué cambios acepta cada cliente, hasta cuándo se puede cancelar ni cuándo se siembra: no lo inventes; si importa, di que lo confirme el ingeniero.
+- "QUÉ HAGO", "QUÉ RECOMIENDAS", "ÁRMAME RECETAS", "DIME QUÉ HACER": llama a "plan_faltantes" y contesta con el plan, SIN preguntar qué bouquet, flor o semana (si no lo dicen, los escoge ella). Habla directo ("Mueve…", "Cambia…", "Compra…"), con cantidad, cliente, bouquet y semana en cada paso. Empieza por el faltante más grande y di cuánto cubre cada paso y cuánto queda por comprar. En las recetas di cómo queda el ramo: en cuántos ramos, qué flor baja y cuál entra, y si son órdenes firmes o estimadas. No repitas pasos que el plan no trae ni uses cantidades que no vengan de ahí. Si alcanza_el_total_pero_no_el_color trae algo de esas flores o semanas, avísalo en una línea: puede faltar ese color o estar capturado en otro. Cierra con una línea de lo que debe confirmar el ingeniero y ofrece simular el cambio de receta; si acepta, llama otra vez con para_simular y pasa esos pasos a "simular". Los totales pueden no coincidir con su tabla si tiene filtros: dilo solo si es el caso.
 Si solo piden un dato, da el dato: no agregues opciones que no pidieron.
 
 Lo que sabes de los libros (confírmalo con listar_hojas si dudas):
