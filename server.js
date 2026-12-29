@@ -1847,9 +1847,19 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
   if (pathname === '/api/agente' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readRequestBody(req, 1024 * 1024)); } catch (e) { return sendJson(res, 400, { error: 'Pregunta inválida' }); }
+    // Una respuesta puede tardar varios minutos: si pasa de 20 s se mandan espacios (no estorban al JSON)
+    // para que el navegador no corte la conexión. En ese caso el error va en el JSON con estado 200.
+    const latido = setInterval(() => {
+      if (res.writableEnded || res.destroyed) return clearInterval(latido);
+      if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.write(' ');
+    }, 20000);
+    const contestar = (status, obj) => { clearInterval(latido); if (res.headersSent) res.end(JSON.stringify(obj)); else sendJson(res, status, obj); };
     try {
       const result = await agenteMotor().ask(body.messages, {
         baseUrl: `http://127.0.0.1:${PORT}`,
+        platica: String(body.platica || ''), // clave secreta de la plática (la guarda el navegador)
+        rev: () => ['reunion', 'rvp', 'cosecha'].map(bookRev).join('|'), // cambia cuando cambian los datos
         loadBook: k => loadWorkbook(k),
         view: body.view && typeof body.view === 'object' ? {
           libro: String(body.view.libro || ''),
@@ -1874,12 +1884,12 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
           };
         }
       });
-      return sendJson(res, 200, { ok: true, text: result.text, acciones: result.acciones || [] });
+      return contestar(200, { ok: true, text: result.text, acciones: result.acciones || [] });
     } catch (error) {
       console.error(' Asistente falló:', error && error.message);
       const status = error && error.status === 503 ? 503 : error && error.status === 400 ? 400 : 500;
       const msg = error && error.status === 401 ? 'La clave de la API no es válida' : error && /credit balance/i.test(String(error.message)) ? 'Se acabaron los créditos de la API' : (error && error.message) || 'Error del asistente';
-      return sendJson(res, status, { error: msg });
+      return contestar(status, { error: msg });
     }
   }
 

@@ -5619,6 +5619,9 @@
     const storeConvs = arr => { try { localStorage.setItem(CONV_KEY, JSON.stringify(arr.slice(0, MAX_CONVS))); } catch (e) { /* lleno */ } };
     let convId = sessionStorage.getItem(CUR_KEY) || null;
     let history = (convId && (loadConvs().find(c => c.id === convId) || {}).history) || [];
+    // clave secreta de cada plática: con ella el servidor sigue la misma plática (lo que ya consultó y calculó)
+    const nuevaClave = () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    let platica = (convId && (loadConvs().find(c => c.id === convId) || {}).platica) || null;
     let busy = false;
     let info = null;
     let tab = 'chat';
@@ -5761,10 +5764,10 @@
       if (!item) return;
       const id = item.dataset.id;
       if (tab === 'convs') {
-        if (e.target.closest('[data-del]')) { if (confirm('¿Borrar esta conversación de esta PC?')) { storeConvs(loadConvs().filter(c => c.id !== id)); if (id === convId) { convId = null; history = []; sessionStorage.removeItem(CUR_KEY); } renderConvs(); } return; }
+        if (e.target.closest('[data-del]')) { if (confirm('¿Borrar esta conversación de esta PC?')) { storeConvs(loadConvs().filter(c => c.id !== id)); if (id === convId) { convId = null; platica = null; history = []; sessionStorage.removeItem(CUR_KEY); } renderConvs(); } return; }
         if (busy) return;
         const c = loadConvs().find(x => x.id === id);
-        if (c) { convId = c.id; history = c.history; sessionStorage.setItem(CUR_KEY, convId); tab = 'chat'; render(); input.focus(); }
+        if (c) { convId = c.id; platica = c.platica || null; history = c.history; sessionStorage.setItem(CUR_KEY, convId); tab = 'chat'; render(); input.focus(); }
         return;
       }
       if (e.target.closest('[data-del]')) { if (confirm('¿Borrar este dashboard de esta PC?')) { window.MauriDash.remove(id); renderDashes(); } return; }
@@ -5775,8 +5778,9 @@
       if (!history.length) return;
       const arr = loadConvs();
       if (!convId) { convId = 'c' + Date.now().toString(36); sessionStorage.setItem(CUR_KEY, convId); }
+      if (!platica) platica = nuevaClave();
       const first = history.find(m => m.role === 'user');
-      const entry = { id: convId, titulo: first ? first.text.slice(0, 80) : 'Conversación', fecha: new Date().toISOString(), history: history.slice(-40) };
+      const entry = { id: convId, platica, titulo: first ? first.text.slice(0, 80) : 'Conversación', fecha: new Date().toISOString(), history: history.slice(-40) };
       storeConvs([entry, ...arr.filter(c => c.id !== convId)]);
     }
     // lo que pidió el asistente: simulaciones (sim.js) y dashboards (dashboard.js), solo en esta pantalla
@@ -5838,7 +5842,7 @@
     const hide = () => { panel.hidden = true; fab.classList.remove('agente-open'); };
     fab.addEventListener('click', () => (panel.hidden ? open() : hide()));
     panel.querySelector('[data-close]').addEventListener('click', hide);
-    panel.querySelector('[data-new]').addEventListener('click', () => { if (busy) return; convId = null; sessionStorage.removeItem(CUR_KEY); history = []; tab = 'chat'; render(); input.focus(); });
+    panel.querySelector('[data-new]').addEventListener('click', () => { if (busy) return; convId = null; platica = null; sessionStorage.removeItem(CUR_KEY); history = []; tab = 'chat'; render(); input.focus(); });
     panel.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render(); if (tab === 'chat') input.focus(); }));
     // que las teclas del chat no lleguen a la hoja
     panel.addEventListener('keydown', e => {
@@ -5863,10 +5867,10 @@
         const response = await fetch('/api/agente', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [], dashboard: openDash ? openDash.spec : null, tabla } })
+          body: JSON.stringify({ platica, messages: history.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })), view: { libro: WB_KEY, hoja: activeSheet, simulacion: window.MauriSim ? window.MauriSim.steps().map(st => st.label) : [], dashboard: openDash ? openDash.spec : null, tabla } })
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
+        if (!response.ok || data.error || !data.text) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
         else {
           const extra = applyAgenteAcciones(data.acciones || []);
           history.push({ role: 'assistant', text: extra ? `${data.text}\n\n${extra}` : data.text });
