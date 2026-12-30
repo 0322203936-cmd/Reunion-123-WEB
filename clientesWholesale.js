@@ -10,6 +10,7 @@ const BILL = [[/EVEN?R?FLORA|CHICAGO/, 'Everflora Chicago'], [/MADISON/, 'Madiso
 const FALCON = [[/\bAZ\b/, 'AZ'], [/\bLGB\b/, 'LGB'], [/\bTX\b/, 'TX']];
 const WFS = [[/SPOKANE/, 'Spokane'], [/TACOMA/, 'Tacoma'], [/BOISE/, 'Boise']];
 const HT = [[/HOUSTON/, 'Houston'], [/PHOENIX/, 'Phoenix']];
+const TFS = [[/RA?OANOKE/, 'Roanoke']];
 // [cómo se reconoce, nombre, sucursales]
 const LISTA = [
   [/\bBILL DORAN/, 'Bill Doran', BILL],
@@ -39,8 +40,7 @@ const LISTA = [
   [/\bWRIGHT FLORAL/, 'Sieck Wright Floral Products'],
   [/\bSIECK\b/, 'Sieck Floral Distributing'],
   [/STEMLINE/, 'Stemline Wholesale'],
-  [/\bTFS\b/, 'TFS Roanoke'],
-  [/TENN\w*SS?EE? FLORIST/, 'Tennessee Florist Supply'],
+  [/\bTFS\b|TENN\w*SS?EE? FLORIST/, 'Tennessee Florist Supply', TFS],
   [/WE GOT FLOWERS/, 'We Got Flowers']
 ];
 
