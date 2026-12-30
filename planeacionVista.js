@@ -58,7 +58,6 @@
     s.innerHTML = `<option value="5">Próximas 5 semanas${nums(d.semanas.slice(1, 6).map(w => w.sat))}</option>`
       + d.eventos.map((e, i) => `<option value="e${i}">${esc(e.nombre)}${nums(e.sats)}</option>`).join('') + '<option value="otra">Otra fecha (3 semanas)</option>';
     s.value = v;
-    $('datos').textContent = `Pedidos: ${d.pedidosDe ? new Date(d.pedidosDe).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'sin fecha'} · Historial hasta ${fecha(d.historialHasta)}`;
   }
   // semanas (índices) de la lista de clientes
   function semanasVer() {

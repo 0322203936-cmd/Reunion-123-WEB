@@ -15,7 +15,6 @@ button, input, select { font: inherit; color: inherit; }
 .barra a { color: #fff; text-decoration: none; padding: 5px 10px; border-radius: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .barra a:hover { background: rgba(255, 255, 255, .16); }
 .barra a[aria-current] { background: #fff; color: #053a58; }
-.datos { margin-left: auto; font-size: 12px; text-align: right; }
 
 .controles h1 { font-size: 18px; }
 
@@ -114,7 +113,6 @@ tr.sel > * { background: var(--azul-claro) !important; }
   .lista { overflow-x: auto; }
   aside { border-top: 1px solid var(--linea); }
   .barra { flex-wrap: wrap; }
-  .datos { margin-left: 0; text-align: left; }
   .controles fieldset { min-width: 0; }
 }
 
