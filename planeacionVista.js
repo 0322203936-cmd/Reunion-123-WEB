@@ -114,6 +114,7 @@
     pintarRango();
     $('avisoTipo').hidden = !form.querySelector('[name=tipo][value=Estimado]').checked;
     const todos = clientesSin(semanasVer()), cs = filtro ? todos.filter(o => filtro.has(d.clientes[o.c].nombre)) : todos;
+    $('titulo').textContent = form.mostrar.value === 'todos' ? 'Clientes' : 'Clientes sin pedido';
     $('nClientes').textContent = filtro ? `(${cs.length} de ${todos.length})` : `(${cs.length})`;
     const guarda = [lista.scrollTop, lista.scrollLeft, panel.scrollTop];
     const foco = document.activeElement?.dataset?.foco;
@@ -135,6 +136,12 @@
       if (incluido(s[0], s[2])) o.si += q;
       else if (!automatico(s[0]) && aj[`inc|${d.clientes[s[0]].nombre}|${d.semanas[s[2]].sat}`] === undefined) o.conf += q;
     }
+    // Todos: también los que ya pidieron o compraban en estas semanas, aunque no haya nada que sugerir
+    if (form.mostrar.value === 'todos') {
+      const mas = c => { if (c >= 0 && !m.has(c)) m.set(c, { c, w: {}, si: 0, conf: 0, tope: {} }); };
+      for (const [, , w, , c, q] of d.filas) if (q > 0 && ws.includes(w)) mas(c);
+      for (const [c, , w, q] of d.compro) if (q > 0 && ws.includes(w)) mas(c);
+    }
     return [...m.values()];
   }
   function verClientes(cs, total) {
@@ -147,21 +154,22 @@
     for (const [, , w, t, c, q] of d.filas) if (c >= 0 && ws.includes(w)) tiene.set(`${c}|${w}`, (tiene.get(`${c}|${w}`) || 0) + q);
     for (const [c, , w, q] of d.compro) if (ws.includes(w)) compro.set(c, (compro.get(c) || 0) + q);
     const tot = o => ws.reduce((a, w) => a + (o.w[w] || 0), 0);
-    cs.sort((a, b) => tot(b) - tot(a) || d.clientes[a.c].nombre.localeCompare(d.clientes[b.c].nombre));
+    const ya = o => ws.reduce((a, w) => a + (tiene.get(`${o.c}|${w}`) || 0), 0);
+    cs.sort((a, b) => tot(b) - tot(a) || (compro.get(b.c) || 0) - (compro.get(a.c) || 0) || ya(b) - ya(a) || d.clientes[a.c].nombre.localeCompare(d.clientes[b.c].nombre));
     if (!cs.some(o => o.c === sel.clientes)) sel.clientes = cs.length ? cs[0].c : null;
     const si = cs.filter(o => o.si), conf = cs.filter(o => o.conf);
     const suma = (l, k) => l.reduce((a, o) => a + o[k], 0);
     const bases = new Set(ws.map(w => d.semanas[w].base));
     lista.innerHTML = `<p class="resumen"><b>${N(suma(si, 'si'))}</b> tallos sugeridos en Sí (${si.length} clientes)${conf.length ? ` &nbsp; <span class="conf"><b>${N(suma(conf, 'conf'))}</b> por confirmar, no se suman (${conf.length} clientes)</span>` : ''}${filtro ? ` &nbsp; <span class="filtrado">Solo los clientes filtrados. <button class="enlace" data-quitar>Quitar filtro</button></span>` : ''}</p>
-      ${cs.length ? `<table class="grande clientes"><thead><tr><th scope="col"><span class="conFiltro">Cliente <button class="embudo" data-filtro data-foco="filtro" aria-haspopup="dialog" aria-pressed="${!!filtro}" aria-label="Filtrar clientes" title="Filtrar clientes"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${filtro ? 'M1 1.5h10L7 6.5V11L5 9.5v-3z' : 'M2 4l4 4.5L10 4z'}" fill="currentColor"/></svg></button></span></th><th scope="col">Compraba<small>${bases.size > 1 ? 'según la semana' : bases.has('anio') ? 'el año pasado' : 'últimas 4 semanas'}</small></th>
+      ${cs.length ? `<table class="grande clientes"><thead><tr><th scope="col"><span class="conFiltro">Cliente <button class="embudo" data-filtro data-foco="filtro" aria-haspopup="dialog" aria-pressed="${!!filtro}" aria-label="Filtrar clientes" title="Filtrar clientes"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${filtro ? 'M1 1.5h10L7 6.5V11L5 9.5v-3z' : 'M2 4l4 4.5L10 4z'}" fill="currentColor"/></svg></button></span></th><th scope="col">Compraba<small>${bases.size > 1 ? 'según la semana' : bases.has('anio') ? 'el año pasado' : 'últimas 4 semanas'}</small></th><th scope="col">Ya tiene<small>este año</small></th>
         ${cabezas(ws, w => `<small>${d.semanas[w].base === 'anio' ? 'año pasado' : 'promedio'}</small>${ws.some(x => volumen(x) !== 100) ? `<small class="alVol${volumen(w) === 100 ? '' : ' otro'}">al ${volumen(w)}%</small>` : ''}`)}<th scope="col">Sugerido</th><th scope="col" class="txt">¿Incluir?</th><th scope="col" class="txt">Situación</th></tr></thead><tbody>
       ${cs.map(o => {
         const c = d.clientes[o.c], mios = ws.filter(w => o.w[w] !== undefined), sis = mios.filter(w => incluido(o.c, w));
         const nadie = !automatico(o.c) && mios.every(w => aj[`inc|${c.nombre}|${d.semanas[w].sat}`] === undefined);
-        const sit = c.duda ? `<span class="duda">${esc(c.duda)}</span>` : c.activo ? 'Compra actualmente' : `<span class="duda">${c.ult ? `Sin pedidos desde ${fecha(c.ult)}` : 'Sin pedidos recientes'}</span>`;
-        return `<tr${o.c === sel.clientes ? ' class="sel"' : ''}><th scope="row"><button class="enlace" data-cliente="${o.c}" data-foco="c${o.c}">${esc(c.nombre)}</button></th><td>${N(compro.get(o.c) || 0)}</td>
+        const sit = !mios.length && ya(o) ? 'Ya tiene pedido o estimado' : c.duda ? `<span class="duda">${esc(c.duda)}</span>` : c.activo ? 'Compra actualmente' : `<span class="duda">${c.ult ? `Sin pedidos desde ${fecha(c.ult)}` : 'Sin pedidos recientes'}</span>`;
+        return `<tr${o.c === sel.clientes ? ' class="sel"' : ''}><th scope="row"><button class="enlace" data-cliente="${o.c}" data-foco="c${o.c}">${esc(c.nombre)}</button></th><td>${N(compro.get(o.c) || 0)}</td><td>${ya(o) ? N(ya(o)) : '–'}</td>
           ${ws.map(w => o.w[w] !== undefined ? `<td class="sug">${o.tope[w] ? '<span title="Bajó porque el cliente ya pidió más en otra semana">* </span>' : ''}${N(o.w[w])}</td>` : tiene.get(`${o.c}|${w}`) ? `<td class="ya"><small>ya tiene</small>${N(tiene.get(`${o.c}|${w}`))}</td>` : '<td class="nada">–</td>').join('')}
-          <td><b>${N(tot(o))}</b></td><td class="txt"><span class="sino" role="group" aria-label="¿Incluir a ${esc(c.nombre)}?"><button class="si" data-inc="1" data-c="${o.c}" data-foco="s${o.c}" aria-pressed="${sis.length === mios.length}">Sí</button><button class="no" data-inc="0" data-c="${o.c}" data-foco="n${o.c}" aria-pressed="${!sis.length && !nadie}">No</button></span></td><td class="txt">${sit}</td></tr>`;
+          <td>${mios.length ? `<b>${N(tot(o))}</b>` : '–'}</td><td class="txt">${!mios.length ? '' : `<span class="sino" role="group" aria-label="¿Incluir a ${esc(c.nombre)}?"><button class="si" data-inc="1" data-c="${o.c}" data-foco="s${o.c}" aria-pressed="${sis.length === mios.length}">Sí</button><button class="no" data-inc="0" data-c="${o.c}" data-foco="n${o.c}" aria-pressed="${!sis.length && !nadie}">No</button></span>`}</td><td class="txt">${sit}</td></tr>`;
       }).join('')}</tbody></table>
       <div class="leyenda"><span><i class="sug" style="border:1px solid #c3b67a"></i>Sugerido, se puede cambiar</span><span>* Bajó porque el cliente ya pidió más en otra semana</span><span>Solo salen semanas sin pedido firme ni estimado</span></div>` : `<p class="vacio">${total ? 'Los clientes filtrados no tienen sugerencias en estas semanas.' : 'Todos los clientes ya tienen pedido o estimado en estas semanas.'}</p>`}`;
     panelCliente(ws);
@@ -170,6 +178,7 @@
   function panelCliente(ws) {
     if (sel.clientes === null) { panel.innerHTML = ''; return; }
     const c = d.clientes[sel.clientes], items = d.sug.filter(s => s[0] === sel.clientes && ws.includes(s[2]));
+    if (!items.length) { panel.innerHTML = `<h1>${esc(c.nombre)}</h1><p class="sub">${c.ult ? `Último pedido: ${fecha(c.ult)}` : 'Sin pedidos en el historial'}</p><p class="nota">No hay nada que sugerir en estas semanas.</p>`; return; }
     const vs = ws.filter(w => items.some(s => s[2] === w)), prods = new Map();
     for (const s of items) { const o = prods.get(s[1]) || prods.set(s[1], {}).get(s[1]); o[s[2]] = s; }
     const t = o => vs.reduce((a, w) => a + (o[w] ? cajasDe(o[w]) * porCaja(o[w]) : 0), 0);
@@ -264,6 +273,7 @@
       if (rango[0] === b[0] && rango[1] === b[b.length - 1]) rango = null;
       if (consulta() === d.q) { rangoOk = rango; pintar(); } else cargar('Leyendo…');
     }
+    else if (i.name === 'mostrar') { lista.scrollTop = 0; pintar(); }
     else if (i.name === 'otra') { rango = null; cargar('Leyendo…'); }
     else if (['base', 'tipo'].includes(i.name)) cargar('Leyendo…');
   });

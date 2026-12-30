@@ -20,11 +20,12 @@
   </header>
 
   <form class="controles" id="controles" autocomplete="off">
-    <h1>Clientes sin pedido <span id="nClientes"></span></h1>
+    <h1><span id="titulo">Clientes sin pedido</span> <span id="nClientes"></span></h1>
     <label>Semanas <select name="ver"></select></label>
     <label id="lbOtra" hidden>Semana del <input type="date" name="otra"></label>
     <label class="lbRango" hidden>Desde <select name="desde"></select></label>
     <label class="lbRango" hidden>Hasta <select name="hasta"></select></label>
+    <label>Mostrar <select name="mostrar"><option value="faltan">Les falta pedido</option><option value="todos">Todos</option></select></label>
     <label>Basado en <select name="base">
       <option value="auto">Automático</option><option value="anio">Mismas fechas del año pasado</option><option value="reciente">Últimas 4 semanas</option></select></label>
     <label>Volumen % <input type="number" name="vol" min="0" max="300" step="5" inputmode="numeric" class="edita"> <span id="volSem"></span></label>
