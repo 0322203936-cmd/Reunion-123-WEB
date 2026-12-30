@@ -11,6 +11,7 @@
 
   let d = null, aj = {};              // datos del servidor y ajustes guardados
   let sel = { clientes: null };
+  let filtro = null;                  // nombres escogidos en Cliente (null = todos); no se guarda
   let pedido = 0;
 
   const estado = (t, ms = 2500) => { $('estado').textContent = t; clearTimeout(estado.t); if (ms) estado.t = setTimeout(() => { $('estado').textContent = ''; }, ms); };
@@ -80,11 +81,11 @@
     if (!d) return;
     $('lbOtra').hidden = form.ver.value !== 'otra';
     $('avisoTipo').hidden = !form.querySelector('[name=tipo][value=Estimado]').checked;
-    const cs = clientesSin(semanasVer());
-    $('nClientes').textContent = `(${cs.length})`;
+    const todos = clientesSin(semanasVer()), cs = filtro ? todos.filter(o => filtro.has(d.clientes[o.c].nombre)) : todos;
+    $('nClientes').textContent = filtro ? `(${cs.length} de ${todos.length})` : `(${cs.length})`;
     const guarda = [lista.scrollTop, lista.scrollLeft, panel.scrollTop];
     const foco = document.activeElement?.dataset?.foco;
-    verClientes(cs);
+    verClientes(cs, todos.length);
     [lista.scrollTop, lista.scrollLeft, panel.scrollTop] = guarda;
     if (foco) document.querySelector(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
   }
@@ -104,7 +105,7 @@
     }
     return [...m.values()];
   }
-  function verClientes(cs) {
+  function verClientes(cs, total) {
     const ws = semanasVer();
     if (!ws.length) { lista.innerHTML = '<p class="vacio">Escoge una fecha futura para ver qué clientes faltan.</p>'; panel.innerHTML = ''; return; }
     if (document.activeElement !== form.vol) { const vs = new Set(ws.map(volumen)); form.vol.value = vs.size === 1 ? [...vs][0] : ''; form.vol.placeholder = vs.size === 1 ? '' : 'varía'; }
@@ -117,8 +118,8 @@
     const si = cs.filter(o => o.si), conf = cs.filter(o => o.conf);
     const suma = (l, k) => l.reduce((a, o) => a + o[k], 0);
     const bases = new Set(ws.map(w => d.semanas[w].base));
-    lista.innerHTML = `<p class="resumen"><b>${N(suma(si, 'si'))}</b> tallos sugeridos en Sí (${si.length} clientes)${conf.length ? ` &nbsp; <span class="conf"><b>${N(suma(conf, 'conf'))}</b> por confirmar, no se suman (${conf.length} clientes)</span>` : ''}</p>
-      ${cs.length ? `<table class="grande clientes"><thead><tr><th scope="col">Cliente</th><th scope="col">Compraba<small>${bases.size > 1 ? 'según la semana' : bases.has('anio') ? 'el año pasado' : 'últimas 4 semanas'}</small></th>
+    lista.innerHTML = `<p class="resumen"><b>${N(suma(si, 'si'))}</b> tallos sugeridos en Sí (${si.length} clientes)${conf.length ? ` &nbsp; <span class="conf"><b>${N(suma(conf, 'conf'))}</b> por confirmar, no se suman (${conf.length} clientes)</span>` : ''}${filtro ? ` &nbsp; <span class="filtrado">Solo los clientes filtrados. <button class="enlace" data-quitar>Quitar filtro</button></span>` : ''}</p>
+      ${cs.length ? `<table class="grande clientes"><thead><tr><th scope="col"><span class="conFiltro">Cliente <button class="embudo" data-filtro data-foco="filtro" aria-haspopup="dialog" aria-pressed="${!!filtro}" aria-label="Filtrar clientes" title="Filtrar clientes"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${filtro ? 'M1 1.5h10L7 6.5V11L5 9.5v-3z' : 'M2 4l4 4.5L10 4z'}" fill="currentColor"/></svg></button></span></th><th scope="col">Compraba<small>${bases.size > 1 ? 'según la semana' : bases.has('anio') ? 'el año pasado' : 'últimas 4 semanas'}</small></th>
         ${cabezas(ws, w => `<small>${d.semanas[w].base === 'anio' ? 'año pasado' : 'promedio'}</small>`)}<th scope="col">Sugerido</th><th scope="col" class="txt">¿Incluir?</th><th scope="col" class="txt">Situación</th></tr></thead><tbody>
       ${cs.map(o => {
         const c = d.clientes[o.c], mios = ws.filter(w => o.w[w] !== undefined), sis = mios.filter(w => incluido(o.c, w));
@@ -128,7 +129,7 @@
           ${ws.map(w => o.w[w] !== undefined ? `<td class="sug">${o.tope[w] ? '<span title="Bajó porque el cliente ya pidió más en otra semana">* </span>' : ''}${N(o.w[w])}</td>` : tiene.get(`${o.c}|${w}`) ? `<td class="ya"><small>ya tiene</small>${N(tiene.get(`${o.c}|${w}`))}</td>` : '<td class="nada">–</td>').join('')}
           <td><b>${N(tot(o))}</b></td><td class="txt"><span class="sino" role="group" aria-label="¿Incluir a ${esc(c.nombre)}?"><button class="si" data-inc="1" data-c="${o.c}" data-foco="s${o.c}" aria-pressed="${sis.length === mios.length}">Sí</button><button class="no" data-inc="0" data-c="${o.c}" data-foco="n${o.c}" aria-pressed="${!sis.length && !nadie}">No</button></span></td><td class="txt">${sit}</td></tr>`;
       }).join('')}</tbody></table>
-      <div class="leyenda"><span><i class="sug" style="border:1px solid #c3b67a"></i>Sugerido, se puede cambiar</span><span>* Bajó porque el cliente ya pidió más en otra semana</span><span>Solo salen semanas sin pedido firme ni estimado</span></div>` : '<p class="vacio">Todos los clientes ya tienen pedido o estimado en estas semanas.</p>'}`;
+      <div class="leyenda"><span><i class="sug" style="border:1px solid #c3b67a"></i>Sugerido, se puede cambiar</span><span>* Bajó porque el cliente ya pidió más en otra semana</span><span>Solo salen semanas sin pedido firme ni estimado</span></div>` : `<p class="vacio">${total ? 'Los clientes filtrados no tienen sugerencias en estas semanas.' : 'Todos los clientes ya tienen pedido o estimado en estas semanas.'}</p>`}`;
     panelCliente(ws);
   }
 
@@ -150,6 +151,50 @@
       ${flores.size > 15 ? `<p class="sub">Y otras ${flores.size - 15}.</p>` : ''}`;
   }
 
+  // ---- filtro de Cliente, como el de Excel y el de las hojas de Reunion
+  const plano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let menu = null;
+  function cerrarMenu(foco) { if (!menu) return; menu.remove(); menu = null; if (foco) document.querySelector('[data-filtro]')?.focus({ preventScroll: true }); }
+  function abrirMenu(btn) {
+    const nombres = clientesSin(semanasVer()).map(o => d.clientes[o.c].nombre).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true }));
+    menu = document.createElement('form');
+    menu.className = 'menuFiltro'; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Filtrar clientes');
+    menu.innerHTML = `<input type="search" placeholder="Buscar cliente" aria-label="Buscar cliente" autocomplete="off">
+      <div class="opciones"><label><input type="checkbox" data-todo><span>(Seleccionar todo)</span></label>
+      ${nombres.map((n, i) => `<label data-i="${i}"><input type="checkbox" value="${i}"${!filtro || filtro.has(n) ? ' checked' : ''}><span>${esc(n)}</span></label>`).join('')}<p hidden>No hay clientes con ese nombre.</p></div>
+      <div class="pie"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton principal">Aceptar</button></div>`;
+    document.body.appendChild(menu);
+    const r = btn.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.left))}px`;
+    menu.style.top = `${Math.max(8, Math.min(innerHeight - menu.offsetHeight - 8, r.bottom + 4))}px`;
+    const buscar = menu.querySelector('[type=search]'), todo = menu.querySelector('[data-todo]');
+    const filas = [...menu.querySelectorAll('[data-i]')], caja = f => f.firstElementChild;
+    const revisar = () => {
+      const ven = filas.filter(f => !f.hidden), n = ven.filter(f => caja(f).checked).length;
+      todo.checked = n > 0 && n === ven.length; todo.indeterminate = n > 0 && n < ven.length;
+      todo.parentElement.hidden = !ven.length; menu.querySelector('p').hidden = ven.length > 0;
+      menu.querySelector('.principal').disabled = !filas.some(f => caja(f).checked);
+    };
+    // al buscar quedan marcados solo los que coinciden, como en Excel
+    buscar.addEventListener('input', () => {
+      const q = plano(buscar.value.trim());
+      for (const f of filas) { const n = nombres[+f.dataset.i]; f.hidden = !!q && !plano(n).includes(q); caja(f).checked = q ? !f.hidden : !filtro || filtro.has(n); }
+      revisar();
+    });
+    menu.addEventListener('change', e => { if (e.target === todo) for (const f of filas) if (!f.hidden) caja(f).checked = todo.checked; revisar(); });
+    menu.addEventListener('submit', e => {
+      e.preventDefault();
+      const si = filas.filter(f => caja(f).checked).map(f => nombres[+f.dataset.i]);
+      if (!si.length) return;
+      filtro = si.length === nombres.length ? null : new Set(si);
+      cerrarMenu(); lista.scrollTop = 0; pintar(); document.querySelector('[data-filtro]')?.focus({ preventScroll: true });
+    });
+    revisar(); buscar.focus();
+  }
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('[data-filtro]')) cerrarMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { e.preventDefault(); cerrarMenu(true); } });
+  addEventListener('resize', () => cerrarMenu());
+
   // ------------------------------------------------------------ eventos
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -162,6 +207,9 @@
     }
     else if (p.regresar !== undefined) { const ws = semanasVer(), cambios = {}; for (const s of d.sug) if (s[0] === sel.clientes && ws.includes(s[2]) && aj[claveCaja(s)] !== undefined) cambios[claveCaja(s)] = null; guardar(cambios); }
     else if (p.otra !== undefined) cargar('Leyendo…');
+    else if (p.filtro !== undefined) { if (menu) cerrarMenu(true); else abrirMenu(b); }
+    else if (p.cancelar !== undefined) cerrarMenu(true);
+    else if (p.quitar !== undefined) { filtro = null; pintar(); }
   });
   const numero = (i, max) => { const v = Number(i.value); return i.value.trim() === '' || !Number.isFinite(v) || v < 0 || v > max ? null : v; };
   document.addEventListener('change', e => {

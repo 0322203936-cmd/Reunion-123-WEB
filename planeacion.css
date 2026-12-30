@@ -129,3 +129,20 @@ tr.sel > * { background: var(--azul-claro) !important; }
 .cajas th, .cajas td { padding: 5px 3px; }
 .cajas input { width: 42px; padding: 0 4px; appearance: textfield; }
 .cajas input::-webkit-inner-spin-button { appearance: none; }
+
+/* filtro de Cliente */
+.conFiltro { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.embudo { display: grid; place-items: center; width: 28px; height: 28px; margin: -5px 0; border: 1px solid #9fb0bd; border-radius: 5px; background: #fff; color: var(--azul); cursor: pointer; }
+.embudo:hover { border-color: var(--azul); }
+.embudo[aria-pressed=true] { background: var(--azul); border-color: var(--azul); color: #fff; }
+.filtrado { color: var(--gris); }
+.menuFiltro { position: fixed; z-index: 20; width: 320px; max-width: calc(100vw - 16px); padding: 10px; background: #fff; border: 1px solid #9fb0bd; border-radius: 8px; box-shadow: 0 8px 24px rgba(7, 40, 62, .22); font-size: 13px; }
+.menuFiltro [type=search] { width: 100%; height: 34px; padding: 0 10px; border: 1px solid #9fb0bd; border-radius: 6px; }
+.menuFiltro .opciones { height: min(300px, 45vh); overflow: auto; margin: 8px 0; border: 1px solid var(--linea); border-radius: 6px; padding: 4px 0; accent-color: var(--azul); }
+.menuFiltro label { display: flex; align-items: flex-start; gap: 8px; padding: 5px 10px; cursor: pointer; }
+.menuFiltro label:hover { background: var(--azul-claro); }
+.menuFiltro label input { flex: none; margin-top: 3px; }
+.menuFiltro .opciones p { padding: 12px 10px; color: var(--gris); }
+.menuFiltro .pie { display: flex; justify-content: flex-end; gap: 8px; }
+.boton.principal { background: var(--azul); border-color: var(--azul); color: #fff; font-weight: 600; }
+.boton.principal:disabled { background: #e3e9ee; border-color: #c5d0d9; color: #526270; cursor: default; }
