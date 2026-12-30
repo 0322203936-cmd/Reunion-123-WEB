@@ -44,6 +44,9 @@ const LISTA = [
   [/WE GOT FLOWERS/, 'We Got Flowers']
 ];
 
+// pedidos sin nombre: se reconocen por la forma de su PO (confirmado el 2026-12-30)
+const POR_PO = [[/\bPO-USA-\d/, 'Mex y Can USA'], [/\bPO ?# ?\d{6}MA\b/, 'BayState']];
+
 const limpio = s => String(s ?? '').replace(/[´`’‘]/g, "'").replace(/\s+/g, ' ').trim();
 
 // quita PO, folios, fechas y palabras de captura; deja el nombre
@@ -68,7 +71,9 @@ function clienteWholesale(no) {
     return `${nombre}${s ? ` ${s[1]}` : ''} (WHOLESALE)`;
   }
   const n = sinPO(t);
-  return !n || /^(WHOLESALE|WS)$/i.test(n) ? 'WHOLESALE sin nombre' : `${n.slice(0, 90)} (WHOLESALE)`;
+  if (n && !/^(WHOLESALE|WS)$/i.test(n)) return `${n.slice(0, 90)} (WHOLESALE)`;
+  const po = POR_PO.find(([re]) => re.test(M));
+  return po ? `${po[1]} (WHOLESALE)` : 'WHOLESALE sin nombre';
 }
 const esWholesale = cust => /^WHOLESALE$/i.test(limpio(cust));
 
