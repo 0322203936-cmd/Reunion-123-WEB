@@ -149,3 +149,15 @@ tr.sel > * { background: var(--azul-claro) !important; }
 #volSem { color: var(--poco-t); font-weight: 600; }
 #volSem:empty { display: none; }
 .clientes thead small.otro { color: var(--poco-t); font-weight: 700; }
+
+/* producto que se abre para ver su flor */
+.abre { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.abre:hover { color: #0b5c8a; }
+.flecha { flex: none; color: var(--azul); }
+.abre[aria-expanded=true] .flecha { transform: rotate(90deg); }
+.abre[aria-expanded=true] { font-weight: 600; }
+.cajas .flor td { padding: 3px; border-bottom: 0; color: var(--gris); font-size: 12.5px; }
+.cajas .flor td:first-child { padding-left: 22px; }
+.cajas tr:not(.flor) td { border-bottom: 0; border-top: 1px solid #e3e9ee; }
+.cajas .flor:has(+ tr:not(.flor)) td, .cajas .flor:last-child td { padding-bottom: 10px; }
+.totalFlor .abre { font-weight: 700; }

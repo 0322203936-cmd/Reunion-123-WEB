@@ -12,7 +12,8 @@
   let d = null, aj = {};              // datos del servidor y ajustes guardados
   let sel = { clientes: null };
   let rango = null, rangoOk = null;   // semanas escogidas en Desde y Hasta: [sábado, sábado] (null = las de la opción)
-  let todasFlores = false;            // ¿Qué flor usaría?: todas o las 15 principales
+  let verTotal = false;               // Total por flor: abierto o cerrado
+  const abiertos = new Set();         // productos con su flor a la vista
   let filtro = null;                  // nombres escogidos en Cliente (null = todos); no se guarda
   let pedido = 0;
 
@@ -182,16 +183,21 @@
     const vs = ws.filter(w => items.some(s => s[2] === w)), prods = new Map();
     for (const s of items) { const o = prods.get(s[1]) || prods.set(s[1], {}).get(s[1]); o[s[2]] = s; }
     const t = o => vs.reduce((a, w) => a + (o[w] ? cajasDe(o[w]) * porCaja(o[w]) : 0), 0);
-    const flores = new Map();
-    for (const s of items) for (const [f, k, q] of d.recetas[s[4]]) { const n = `${f} ${k === 'SIN COLOR' ? '' : k}`; flores.set(n, (flores.get(n) || 0) + q * cajasDe(s)); }
+    const floresDe = ss => {
+      const m = new Map();
+      for (const s of ss) for (const [f, k, q] of d.recetas[s[4]]) { const n = `${f} ${k === 'SIN COLOR' ? '' : k}`; m.set(n, (m.get(n) || 0) + q * cajasDe(s)); }
+      return [...m].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    };
+    const flecha = '<svg class="flecha" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+    const nombresP = [...prods.keys()];
     const cambiados = items.filter(s => aj[claveCaja(s)] !== undefined);
     panel.innerHTML = `<h1>${esc(c.nombre)}</h1><p class="sub">${c.ult ? `Último pedido: ${fecha(c.ult)}` : 'Sin pedidos en el historial'}</p>
-      <h2>Cajas sugeridas</h2><p class="sub">Cambia las cajas si hace falta.</p>
+      <h2>Cajas sugeridas</h2><p class="sub">Presiona un producto para ver su flor.</p>
       <table class="cajas"><thead><tr><th scope="col">Producto</th>${vs.map(w => `<th scope="col">Sem ${d.semanas[w].n}</th>`).join('')}<th scope="col">Tallos</th></tr></thead><tbody>
-      ${[...prods].sort((a, b) => t(b[1]) - t(a[1])).map(([p, o], i) => `<tr><td>${esc(p)}</td>${vs.map(w => o[w] ? `<td><input type="number" min="0" max="99999" step="1" class="edita${aj[claveCaja(o[w])] !== undefined ? ' cambio' : ''}" data-caja="${d.sug.indexOf(o[w])}" data-foco="k${d.sug.indexOf(o[w])}" value="${cajasDe(o[w])}" aria-label="Cajas de ${esc(p)}, semana ${d.semanas[w].n}"></td>` : '<td>–</td>').join('')}<td>${N(t(o))}</td></tr>`).join('')}</tbody></table>
+      ${[...prods].sort((a, b) => t(b[1]) - t(a[1])).map(([p, o]) => `<tr><td><button class="abre" data-abre="${nombresP.indexOf(p)}" data-foco="a${nombresP.indexOf(p)}" aria-expanded="${abiertos.has(p)}">${flecha}<span>${esc(p)}</span></button></td>${vs.map(w => o[w] ? `<td><input type="number" min="0" max="99999" step="1" class="edita${aj[claveCaja(o[w])] !== undefined ? ' cambio' : ''}" data-caja="${d.sug.indexOf(o[w])}" data-foco="k${d.sug.indexOf(o[w])}" value="${cajasDe(o[w])}" aria-label="Cajas de ${esc(p)}, semana ${d.semanas[w].n}"></td>` : '<td>–</td>').join('')}<td>${N(t(o))}</td></tr>${abiertos.has(p) ? floresDe(Object.values(o)).map(([f, q]) => `<tr class="flor"><td colspan="${vs.length + 1}">${esc(f)}</td><td>${N(q)}</td></tr>`).join('') || `<tr class="flor"><td colspan="${vs.length + 2}">Con 0 cajas no usa flor.</td></tr>` : ''}`).join('')}</tbody></table>
       ${cambiados.length ? `<p class="linea"><button class="boton" data-regresar>Regresar a lo sugerido</button></p>` : ''}
-      <h2>¿Qué flor usaría?</h2><table><tbody>${[...flores].sort((a, b) => b[1] - a[1]).slice(0, todasFlores ? undefined : 15).map(([f, q]) => `<tr><td>${esc(f)}</td><td>${N(q)}</td></tr>`).join('')}</tbody></table>
-      ${flores.size > 15 ? `<p class="linea"><button class="enlace" data-flores data-foco="flores" aria-expanded="${todasFlores}">${todasFlores ? 'Ver solo las 15 principales' : `Ver todas (${flores.size})`}</button></p>` : ''}`;
+      <h2 class="totalFlor"><button class="abre" data-flores data-foco="flores" aria-expanded="${verTotal}">${flecha}<span>Total por flor</span></button></h2>
+      ${verTotal ? `<table><tbody>${floresDe(items).map(([f, q]) => `<tr><td>${esc(f)}</td><td>${N(q)}</td></tr>`).join('')}</tbody></table>` : ''}`;
   }
 
   // ---- filtro de Cliente, como el de Excel y el de las hojas de Reunion
@@ -242,7 +248,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const p = b.dataset;
-    if (p.cliente) { sel.clientes = +p.cliente; todasFlores = false; panel.scrollTop = 0; pintar(); }
+    if (p.cliente) { sel.clientes = +p.cliente; verTotal = false; abiertos.clear(); panel.scrollTop = 0; pintar(); }
     else if (p.inc) {
       const c = +p.c, cambios = {};
       for (const w of semanasVer()) if (d.sug.some(s => s[0] === c && s[2] === w)) cambios[`inc|${d.clientes[c].nombre}|${d.semanas[w].sat}`] = p.inc === '1';
@@ -252,7 +258,8 @@
     else if (p.otra !== undefined) cargar('Leyendo…');
     else if (p.filtro !== undefined) { if (menu) cerrarMenu(true); else abrirMenu(b); }
     else if (p.cancelar !== undefined) cerrarMenu(true);
-    else if (p.flores !== undefined) { todasFlores = !todasFlores; pintar(); }
+    else if (p.flores !== undefined) { verTotal = !verTotal; pintar(); }
+    else if (p.abre !== undefined) { const n = [...new Set(d.sug.filter(s => s[0] === sel.clientes && semanasVer().includes(s[2])).map(s => s[1]))][+p.abre]; if (!abiertos.delete(n)) abiertos.add(n); pintar(); }
     else if (p.quitar !== undefined) { filtro = null; pintar(); }
   });
   const numero = (i, max) => { const v = Number(i.value); return i.value.trim() === '' || !Number.isFinite(v) || v < 0 || v > max ? null : v; };
