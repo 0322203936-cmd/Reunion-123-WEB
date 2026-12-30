@@ -1951,6 +1951,9 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
   if (filePath !== ROOT_DIR && !filePath.startsWith(`${ROOT_DIR}${path.sep}`)) {
     return res.writeHead(403).end('Forbidden');
   }
+  // Nunca se entregan: .env (contraseñas), .git, data y tools, tampoco con mayúsculas ni con los nombres cortos de Windows (ENV~1)
+  const partes = path.relative(ROOT_DIR, filePath).toLowerCase().split(path.sep);
+  if (partes.some(p => /^\.|[~:]|[. ]$/.test(p)) || partes[0] === 'data' || partes[0] === 'tools') return res.writeHead(403).end('Forbidden');
   if (filePath.startsWith(`${DATA_DIR}${path.sep}`) || filePath.startsWith(`${path.join(ROOT_DIR, 'tools')}${path.sep}`)) {
     return res.writeHead(403).end('Forbidden');
   }
