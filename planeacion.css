@@ -146,3 +146,8 @@ tr.sel > * { background: var(--azul-claro) !important; }
 .menuFiltro .pie { display: flex; justify-content: flex-end; gap: 8px; }
 .boton.principal { background: var(--azul); border-color: var(--azul); color: #fff; font-weight: 600; }
 .boton.principal:disabled { background: #e3e9ee; border-color: #c5d0d9; color: #526270; cursor: default; }
+
+/* volumen de cada semana */
+#volSem { color: var(--poco-t); font-weight: 600; }
+#volSem:empty { display: none; }
+.clientes thead small.otro { color: var(--poco-t); font-weight: 700; }

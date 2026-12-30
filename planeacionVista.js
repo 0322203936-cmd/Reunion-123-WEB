@@ -107,8 +107,10 @@
   }
   function verClientes(cs, total) {
     const ws = semanasVer();
-    if (!ws.length) { lista.innerHTML = '<p class="vacio">Escoge una fecha futura para ver qué clientes faltan.</p>'; panel.innerHTML = ''; return; }
+    if (!ws.length) { $('volSem').textContent = ''; lista.innerHTML = '<p class="vacio">Escoge una fecha futura para ver qué clientes faltan.</p>'; panel.innerHTML = ''; return; }
     if (document.activeElement !== form.vol) { const vs = new Set(ws.map(volumen)); form.vol.value = vs.size === 1 ? [...vs][0] : ''; form.vol.placeholder = vs.size === 1 ? '' : 'varía'; }
+    const grupos = []; for (const w of ws) { const g = grupos[grupos.length - 1], n = d.semanas[w].n; if (g && g.v === volumen(w)) g.b = n; else grupos.push({ a: n, b: n, v: volumen(w) }); }
+    $('volSem').textContent = grupos.length > 1 ? grupos.map(g => `Sem ${g.a}${g.b === g.a ? '' : ` a ${g.b}`}: ${g.v}%`).join(', ') : '';
     const tiene = new Map(), compro = new Map();
     for (const [, , w, t, c, q] of d.filas) if (c >= 0 && ws.includes(w)) tiene.set(`${c}|${w}`, (tiene.get(`${c}|${w}`) || 0) + q);
     for (const [c, , w, q] of d.compro) if (ws.includes(w)) compro.set(c, (compro.get(c) || 0) + q);
@@ -120,7 +122,7 @@
     const bases = new Set(ws.map(w => d.semanas[w].base));
     lista.innerHTML = `<p class="resumen"><b>${N(suma(si, 'si'))}</b> tallos sugeridos en Sí (${si.length} clientes)${conf.length ? ` &nbsp; <span class="conf"><b>${N(suma(conf, 'conf'))}</b> por confirmar, no se suman (${conf.length} clientes)</span>` : ''}${filtro ? ` &nbsp; <span class="filtrado">Solo los clientes filtrados. <button class="enlace" data-quitar>Quitar filtro</button></span>` : ''}</p>
       ${cs.length ? `<table class="grande clientes"><thead><tr><th scope="col"><span class="conFiltro">Cliente <button class="embudo" data-filtro data-foco="filtro" aria-haspopup="dialog" aria-pressed="${!!filtro}" aria-label="Filtrar clientes" title="Filtrar clientes"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${filtro ? 'M1 1.5h10L7 6.5V11L5 9.5v-3z' : 'M2 4l4 4.5L10 4z'}" fill="currentColor"/></svg></button></span></th><th scope="col">Compraba<small>${bases.size > 1 ? 'según la semana' : bases.has('anio') ? 'el año pasado' : 'últimas 4 semanas'}</small></th>
-        ${cabezas(ws, w => `<small>${d.semanas[w].base === 'anio' ? 'año pasado' : 'promedio'}</small>`)}<th scope="col">Sugerido</th><th scope="col" class="txt">¿Incluir?</th><th scope="col" class="txt">Situación</th></tr></thead><tbody>
+        ${cabezas(ws, w => `<small>${d.semanas[w].base === 'anio' ? 'año pasado' : 'promedio'}</small>${ws.some(x => volumen(x) !== 100) ? `<small class="alVol${volumen(w) === 100 ? '' : ' otro'}">al ${volumen(w)}%</small>` : ''}`)}<th scope="col">Sugerido</th><th scope="col" class="txt">¿Incluir?</th><th scope="col" class="txt">Situación</th></tr></thead><tbody>
       ${cs.map(o => {
         const c = d.clientes[o.c], mios = ws.filter(w => o.w[w] !== undefined), sis = mios.filter(w => incluido(o.c, w));
         const nadie = !automatico(o.c) && mios.every(w => aj[`inc|${c.nombre}|${d.semanas[w].sat}`] === undefined);
