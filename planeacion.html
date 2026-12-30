@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planeación</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="planeacion.css">
+</head>
+<body>
+  <header class="barra">
+    <nav aria-label="Apartados">
+      <a href="/?wb=reunion">Reunion</a>
+      <a href="/?wb=cosecha">Plan de cosecha</a>
+      <a href="/?wb=rvp">Requerimiento Vs Proyeccion</a>
+      <a href="/planeacion.html" aria-current="page">Planeación</a>
+    </nav>
+    <span class="datos" id="datos"></span>
+  </header>
+
+  <form class="controles" id="controles" autocomplete="off">
+    <h1>Clientes sin pedido <span id="nClientes"></span></h1>
+    <label>Semanas <select name="ver"></select></label>
+    <label id="lbOtra" hidden>Semana del <input type="date" name="otra"></label>
+    <label>Basado en <select name="base">
+      <option value="auto">Automático</option><option value="anio">Mismas fechas del año pasado</option><option value="reciente">Últimas 4 semanas</option></select></label>
+    <label>Volumen % <input type="number" name="vol" min="0" max="300" step="5" inputmode="numeric" class="edita"></label>
+    <fieldset class="casillas">
+      <legend>Historial que cuenta</legend>
+      <label><input type="checkbox" name="tipo" value="Pedido" checked>Pedidos</label>
+      <label><input type="checkbox" name="tipo" value="Estimado">Estimados</label>
+      <label><input type="checkbox" name="tipo" value="Muestra">Muestras</label>
+    </fieldset>
+    <span class="aviso" id="avisoTipo" hidden>Con estimados puede contar doble</span>
+  </form>
+
+  <main>
+    <section class="lista" id="lista" tabindex="0" aria-label="Tabla"></section>
+    <aside id="panel" aria-live="polite"></aside>
+  </main>
+  <p class="estado" id="estado" role="status"></p>
+  <script src="planeacionVista.js"></script>
+</body>
+</html>

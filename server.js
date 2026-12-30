@@ -18,6 +18,7 @@ const agenteMotor = () => (String(process.env.AGENTE_MOTOR || 'claude').trim().t
 const SimOps = require('./simOps');
 const simBase = { key: null, sheet: null, ppto: undefined, pptoSeq: 0 }; // Append sin simulación (/api/simular)
 const NeonStore = require('./neonStore');
+const Planeacion = require('./planeacion');
 const SheetDelta = require('./sheetDelta');
 const ReunionRows = require('./reunionRows');
 const gzipAsync = require('util').promisify(zlib.gzip);
@@ -1791,6 +1792,57 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
       return res.end(await gzipAsync(json, { level: 1 }));
     }
     return sendJson(res, 200, json);
+  }
+  // Historial de POSCO 2025 y 2026 (tabla posco_historial, historial.js): solo lectura, por pedazos
+  // Planeación (planeacion.js, planeacion.html): lee los libros sin cambiarlos; solo guarda sus propios ajustes
+  if (pathname === '/api/planeacion' && (req.method === 'GET' || req.method === 'PATCH')) {
+    if (!pool || !persistenceReady) return sendJson(res, 503, { error: 'El sistema está arrancando' });
+    await Planeacion.prepararAjustes(pool);
+    if (req.method === 'PATCH') {
+      try {
+        await Planeacion.guardarAjustes(pool, JSON.parse(await readRequestBody(req, 256 * 1024)).cambios);
+        return sendJson(res, 200, { ok: true });
+      } catch (error) { return sendJson(res, 400, { error: 'No se pudo guardar' }); }
+    }
+    const p = urlObj.searchParams;
+    const [d, ajustes] = await Promise.all([Planeacion.datos({
+      pool,
+      libros: async () => ({ reunion: await loadWorkbook('reunion'), cosecha: await loadWorkbook('cosecha'), rvp: await loadWorkbook('rvp') }),
+      rev: ['reunion', 'cosecha', 'rvp'].map(bookRev).join('|'),
+      base: ['auto', 'anio', 'reciente'].includes(p.get('base')) ? p.get('base') : 'auto',
+      tipos: String(p.get('tipos') ?? 'Pedido').split(',').filter(t => ['Pedido', 'Estimado', 'Muestra'].includes(t)),
+      otra: String(p.get('otra') || '').split(',').filter(x => /^\d{4}-\d\d-\d\d$/.test(x) && !Number.isNaN(Date.parse(x))).slice(0, 6).map(Planeacion.deIso)
+    }), Planeacion.leerAjustes(pool)]);
+    const cuerpo = await gzipAsync(JSON.stringify({ ...d, ajustes, pedidosDe: actualizarDataState.lastSuccessAt || null }), { level: 5 });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' });
+    return res.end(cuerpo);
+  }
+  if (pathname === '/api/historial/anios' && req.method === 'GET') {
+    if (!pool) return sendJson(res, 200, []);
+    const hay = await pool.query("SELECT to_regclass('posco_historial') AS t");
+    if (!hay.rows[0].t) return sendJson(res, 200, []);
+    return sendJson(res, 200, (await pool.query('SELECT anio, count(*)::int AS filas FROM posco_historial GROUP BY anio ORDER BY anio')).rows);
+  }
+  if (pathname === '/api/historial' && req.method === 'GET') {
+    if (!pool) return sendJson(res, 503, { error: 'Sin base de datos' });
+    const p = urlObj.searchParams;
+    const entero = (v, max) => Math.min(max, Math.max(0, Math.trunc(Number(v)) || 0));
+    const args = [entero(p.get('anio'), 9999), String(p.get('tipos') ?? 'Pedido,Estimado,Muestra').split(',')];
+    let donde = 'anio = $1 AND tipo = ANY($2)';
+    // cada palabra debe salir en algún lado del renglón
+    for (const w of String(p.get('q') || '').slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 6)) {
+      args.push('%' + w.replace(/[\\%_]/g, '\\$&') + '%');
+      donde += ` AND concat_ws(' ', cust_name, no_orden, flor, flor_color, descripcion, categoria, distribuidor, load_date::text) ILIKE $${args.length}`;
+    }
+    const desde = entero(p.get('desde'), 1e7);
+    const n = entero(p.get('n'), 500) || 200;
+    const [filas, suma] = await Promise.all([
+      pool.query({ rowMode: 'array', values: args, text: `SELECT fila, tipo, distribuidor, cust_name, no_orden, categoria, flor, flor_color, descripcion, load_date::text,
+        cajas, prod, term, ramos, ramos_caja, txr_orden, tallos, fecha_prod::text, caja, linea, horas
+        FROM posco_historial WHERE ${donde} ORDER BY fila LIMIT ${n} OFFSET ${desde}` }),
+      desde ? null : pool.query(`SELECT count(*)::int AS total, coalesce(sum(tallos), 0)::float AS tallos FROM posco_historial WHERE ${donde}`, args)
+    ]);
+    return sendJson(res, 200, { filas: filas.rows, ...(suma ? suma.rows[0] : {}) });
   }
   if (pathname === '/api/events' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });

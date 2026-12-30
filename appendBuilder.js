@@ -654,4 +654,4 @@ function buildCorteRows(reunionBook, cosechaBook, rvpBook) {
   return rows;
 }
 
-module.exports = { buildAppendSheet, buildAppendRows, presupuestoRows, buildCorteRows, productosSeed, productosNuevos, HEADERS, planWeek, isoWeek };
+module.exports = { flagLookup, productosOf, productNames, tabProyeccionRows, buildAppendSheet, buildAppendRows, presupuestoRows, buildCorteRows, productosSeed, productosNuevos, HEADERS, planWeek, isoWeek };

@@ -5298,6 +5298,7 @@
       else if (action === 'add-50-rows') expandGridDimensions(50, 0);
       else if (action === 'add-5-cols') expandGridDimensions(0, 5);
       else if (action === 'sheet-add') addNewSheet();
+      else if (action === 'historial') window.HistorialPosco.abrir(btn.getAttribute('data-anio'));
       else if (action === 'sheet-rename') {
         const targetSheet = btn.getAttribute('data-target-sheet') || activeSheet;
         renameSheet(targetSheet);
@@ -5409,6 +5410,8 @@
       const order = visibleSheets();
       const canDelete = order.length > 1;
       const hiddenList = (workbook.sheetOrder || []).filter(n => workbook.sheets[n] && workbook.sheets[n].hidden === 'hidden');
+      // historial de POSCO: hojas ocultas que viven aparte del libro (historial.js)
+      const histList = WB_KEY === 'reunion' && window.HistorialPosco ? window.HistorialPosco.anios() : [];
 
       ctxMenu.innerHTML = `
         <button class="excel-context-item" data-ctx="sheet-add">
@@ -5428,6 +5431,10 @@
         <button class="excel-context-item" data-ctx="sheet-unhide" data-target-sheet="${escapeHtml(n)}">
           <span>👁 Mostrar "${escapeHtml(n)}"</span>
         </button>`).join('')}
+        ${histList.map(a => `
+        <button class="excel-context-item" data-ctx="historial" data-anio="${a}">
+          <span>👁 Mostrar "POSCO ${a}"</span>
+        </button>`).join('')}
         ${canDelete ? `
         <div class="excel-context-divider"></div>
         <button class="excel-context-item danger" data-ctx="sheet-delete" data-target-sheet="${escapeHtml(targetSheet)}">
@@ -5437,7 +5444,7 @@
 
       ctxMenu.style.display = 'flex';
       const menuW = 230;
-      const menuH = 200 + hiddenList.length * 34;
+      const menuH = 200 + (hiddenList.length + histList.length) * 34;
       ctxMenu.style.left = `${Math.min(window.innerWidth - menuW - 10, e.clientX)}px`;
       ctxMenu.style.top = `${Math.max(10, e.clientY - menuH)}px`;
     });
