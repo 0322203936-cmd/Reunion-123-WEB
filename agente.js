@@ -347,11 +347,21 @@ function tablaDe(ctx) {
   const listas = r && [r.campos, r.medidas, r.valores, r.filas].every(Array.isArray) && r.valores.length === r.campos.length;
   return listas && typeof t.tabla === 'string' ? t : null;
 }
+// campos de la tabla en orden: el primero es lo que se ve cerrado y los demás salen al expandir
+const niveles = a => (Array.isArray(a) && a.length ? a.slice(0, 12).map(x => String(x).slice(0, 80)) : undefined);
+// tabla con pedidos pero sin nada de inventario, corte ni compra: el dif es solo lo pedido
+function soloPedidos(t) {
+  const { campos, medidas, filas } = t.registros;
+  const hay = m => { const i = medidas.indexOf(m); return i < 0 ? null : filas.some(r => Number(r[campos.length + i])); };
+  return hay('Total Tallos 1') === false && hay('Total de tallos 2') === true;
+}
 function vistaDe(t) {
   return {
     hoja: String(t.hoja || ''), corte: t.corte === 'diario' ? 'diario (la semana actual cuenta desde hoy)' : 'semanal',
     desde_semana: t.desde_semana == null ? undefined : t.desde_semana,
-    filtros: Array.isArray(t.filtros) && t.filtros.length ? t.filtros : 'ninguno'
+    filas_al_expandir: niveles(t.filas), columnas_al_expandir: niveles(t.columnas),
+    filtros: Array.isArray(t.filtros) && t.filtros.length ? t.filtros : 'ninguno',
+    aviso: soloPedidos(t) ? 'Con estos filtros la tabla solo trae PEDIDOS (sin inventario, corte ni compra): sus negativos son pedidos, NO faltantes. Para saber qué falta usa plan_faltantes o sumar sobre Append.' : undefined
   };
 }
 function tablaTexto(ctx) {
@@ -388,6 +398,13 @@ function tablaEnPantalla(input, ctx) {
     resultado: agrupar.length ? resultado.slice(0, 300).map(([k, g]) => ({ [agrupar.join(' | ')]: k, ...sumas(g) })) : undefined,
     nota: groups.size > 300 ? 'Solo 300 grupos: agrega filtros' : groups.size ? undefined : 'Ninguna fila de la tabla cumple esos filtros'
   };
+}
+
+// sábado con que empieza la semana de producción actual (AAAA-MM-DD, hora de Tijuana)
+function inicioSemana(hoy = new Date()) {
+  const d = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Tijuana' }).format(hoy)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 1) % 7));
+  return d.toISOString().slice(0, 10);
 }
 
 async function runTool(name, input, ctx) {
@@ -467,8 +484,23 @@ async function runTool(name, input, ctx) {
     const groupCols = (input.agrupar_por || []).slice(0, 3).map(x => resolveCol(x, headers));
     const groups = new Map();
     let rowsMatched = 0;
-    for (let r = hr + 1; r <= last; r++) {
-      if (!filters.every(f => matches(rowValue(f.col, r), f))) continue;
+    // Append trae el mismo inventario dos veces (INVENTARIO e INVENTARIO VIERNES): como en las tablas dinámicas,
+    // cuenta uno solo, salvo que lo pidan por nombre o separado por distribuidor
+    const colDe = h => Object.keys(headers).find(k => norm(headers[k]) === h);
+    const enAppend = norm(input.hoja) === 'APPEND';
+    const colDist = enAppend ? colDe('DISTRIBUIDOR') : null, colStatus = enAppend ? colDe('STATUS') : null;
+    const colFecha = enAppend ? colDe('FECHA PRODUCCION') : null, colSemana = enAppend ? colDe('SEMANA PROD') : null;
+    const cumple = [];
+    for (let r = hr + 1; r <= last; r++) if (filters.every(f => matches(rowValue(f.col, r), f))) cumple.push(r);
+    const dist = r => norm(rowValue(colDist, r));
+    const unoSolo = colDist && !groupCols.includes(colDist) && !groupCols.includes(colStatus) && !filters.some(f => /VIERNES/.test(norm([].concat(f.valor).join(' '))))
+      && cumple.some(r => dist(r) === 'INVENTARIO') && cumple.some(r => dist(r) === 'INVENTARIO VIERNES');
+    const pasadas = new Set();
+    const inicio = inicioSemana();
+    const ayer = new Date(Date.parse(inicio) - 864e5).toISOString().slice(0, 10);
+    for (const r of cumple) {
+      if (unoSolo && dist(r) === 'INVENTARIO VIERNES') continue;
+      if (colFecha && colSemana) { const d = rowValue(colFecha, r); if (/^\d{4}-\d\d-\d\d/.test(String(d)) && String(d) < inicio) pasadas.add(rowValue(colSemana, r)); }
       rowsMatched++;
       const key = groupCols.map(col => { const v = rowValue(col, r); return v == null ? '(vacío)' : String(v).trim(); }).join(' | ');
       let g = groups.get(key);
@@ -484,7 +516,11 @@ async function runTool(name, input, ctx) {
       valCols.forEach((col, i) => { o[label(col)] = Math.round(g.sumas[i] * 100) / 100; });
       return o;
     });
-    return { fila_encabezado: hr, filas_que_cumplen: rowsMatched, grupos: groups.size, resultado: result, nota: groups.size > 300 ? 'Solo 300 grupos: agrega filtros' : undefined };
+    return { fila_encabezado: hr, filas_que_cumplen: rowsMatched, grupos: groups.size, resultado: result, nota: [
+      groups.size > 300 ? 'Solo 300 grupos: agrega filtros.' : '',
+      unoSolo ? 'Se contó un solo inventario (INVENTARIO); INVENTARIO VIERNES quedó fuera para no duplicar.' : '',
+      pasadas.size ? `Incluye semanas que ya pasaron (Semana Prod ${[...pasadas].slice(0, 10).join(', ')}): para faltantes o lo que viene, fíltralas (Fecha Produccion, op "mayor", valor ${ayer}) y no las cuentes.` : ''
+    ].filter(Boolean).join(' ') || undefined };
   }
   throw new Error(`Herramienta desconocida: ${name}`);
 }
@@ -568,12 +604,15 @@ const SYSTEM = `Eres el asistente de los libros de planeación de flores de la e
 
 CÓMO TRABAJAS: eres un analista, no un buscador. Entiende qué quiere resolver la persona, aunque lo escriba corto o con errores, e investiga lo que haga falta antes de contestar: puedes usar todas las herramientas las veces que necesites y "calcular" para hacer tus propios programas sobre todos los datos. Revisa las causas y no solo el número (qué cliente, qué bouquet, qué semana, qué color, qué falta capturar), compara, da tu opinión y di qué harías tú. Platica natural y sigue el hilo de la conversación. El largo lo decide la pregunta: un dato se contesta corto; un análisis, una recomendación o un "por qué" se explica completo, empezando por la conclusión. Pregunta de regreso solo si de verdad no puedes avanzar; si hay varias formas de entenderlo, toma la más probable y di cuál tomaste. Antes de dar un total que calculaste tú, compáralo con "sumar" o con la tabla abierta; si no cuadra, busca por qué. No menciones programas, código ni herramientas: di de qué hoja salió.
 
+ANTES DE OPINAR O RECOMENDAR: si piden qué mejorar, tu opinión, ideas o si entiendes el negocio, primero consulta los libros en esa misma pregunta (la tabla abierta, los faltantes más grandes, hasta dónde hay captura) y apoya cada recomendación en un dato de ahí: qué flor, qué semana, cuántos tallos. Internet complementa, no sustituye esos datos. No contestes con consejos generales que le servirían a cualquier empresa. Si la conversación venía de una flor y la pregunta nueva es general, contesta sobre todo el negocio, no solo sobre esa flor. No recomiendes como nuevo lo que el sistema ya tiene: FIRME y ESTIMADO separados, detalle por flor, color, cliente y semana al expandir las tablas dinámicas, Corte Diario o Semanal, simulaciones de pedidos, bouquets y producción, plan de faltantes con cambios de receta, dashboards e inventario con fecha_recibido. Di pocas recomendaciones (3 o 4), la más importante primero.
+
 No puedes cambiar los datos reales (celdas, fórmulas, nombres, botones). Si te piden un cambio real, explica qué habría que cambiar y dónde, para que el usuario lo haga.
 SÍ puedes hacer SIMULACIONES con la herramienta "simular" (permisos amplios: en simulación puedes hacer lo que pidan — crear órdenes para cualquier cliente, cambiar / quitar / mover pedidos que ya existen, agregar producción, cambiar inventario o cualquier celda de cualquier libro): cambios que solo se ven en la pantalla de ese usuario y nunca se guardan (ej. "simula un pedido de 1,000 MATRICARIA el sábado" para ver si queda en rojo). Pedido / estimado de cliente = tipo "pedido"; cajas de un bouquet o producto armado (ej. "150 cajas BQ WILD MIX GF semana 52") = tipo "bouquet"; cambiar, quitar o mover pedidos que ya están = "modificar_pedidos"; producción / corte extra = tipo "produccion" (o "reunion" columna Cor si solo quieren tocar esa celda de Reunion). Si no queda claro si es pedido o producción, o qué fecha, pregunta primero. Varias simulaciones se acumulan; "quitar_simulacion" las borra todas.
 SÍ puedes crear DASHBOARDS con "crear_dashboard" (ventana encima de la hoja, se guarda en la PC del usuario y se recalcula solo). Para Requerimiento vs Proyección usa la hoja Append de rvp: valor "dif" (= Total Tallos 1 - Total de tallos 2, igual que sus tablas dinámicas; negativo = falta), Total Tallos 1 = proyección/corte/inventario, Total de tallos 2 = pedidos; agrupa por "Semana Prod", "Flor General (Formula)", "STATUS", "Distribuidor"... Pocos widgets claros (3-6) es mejor que muchos.
 
 QUÉ HOJA USAR: cada pregunta trae el libro y la hoja que el usuario tiene abiertos. Si no menciona otra hoja, otro libro ni un dashboard, contesta primero con los datos de esa hoja. Si ahí no está el dato o no alcanza para contestar bien, búscalo en las demás hojas de los dos libros y di de qué hoja salió. Si el usuario nombra otra hoja o libro, usa ese. Si la pregunta sigue un tema de la conversación, continúa con ese tema aunque haya cambiado de hoja. Esta regla no cambia cómo se hacen las simulaciones ni los dashboards.
 TABLA DINÁMICA ABIERTA: si la hoja abierta es una tabla dinámica, sus números salen SOLO de "tabla_en_pantalla", que ya trae los filtros, las semanas y el corte que ve el usuario. No los recalcules con "sumar" ni con los filtros guardados del libro. El total que digas debe ser el mismo que ve en su pantalla. Si pide algo que sus filtros dejan fuera, dilo y búscalo aparte con las otras herramientas.
+CÓMO ESTÁ ARMADA: "filas_al_expandir" y "columnas_al_expandir" son los campos de esa tabla, del nivel cerrado al más detallado; el usuario los ve al expandir con el +. Antes de proponer separar, agregar o cambiar algo en una tabla, revisa si ya está ahí y, si está, dile cómo verlo (ej. "Status orden (Formula)" en las columnas = cada semana ya se abre en FIRME y ESTIMADO).
 "¿CUÁNTO TENGO DE X?" en una tabla con dif: agrupa por Distribuidor con el filtro de esa flor y contesta con el desglose: cada cosa que suma (Inventario, Corte, Compra, Presupuesto... solo lo que salga en su tabla), el total que tiene, los pedidos y la diferencia. Di desde qué semana y, en una línea corta, qué dejan fuera sus filtros.
 
 PARA QUÉ LO USAN: la empresa es floricultora y vende flor con mucha anticipación, a veces antes de sembrarla. Los ingenieros usan estos libros para decidir qué ofrecer, qué comprar, qué receta de bouquet cambiar y qué orden ajustar o cancelar. Tú preparas los números y las opciones; ellos deciden. No des por hecho que algo se va a cancelar o comprar.
@@ -682,7 +721,7 @@ async function ask(history, ctx) {
 }
 
 module.exports = {
-  ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool,
+  _inicioSemana: inicioSemana, ask, gasto, enabled: () => !!String(process.env.ANTHROPIC_API_KEY || '').trim(), _runTool: runTool,
   // para agente_codex.js (mismo asistente con Codex): instrucciones, herramientas y recorte de resultados
   SYSTEM, TOOLS, BOOKS, clip, tablaTexto
 };

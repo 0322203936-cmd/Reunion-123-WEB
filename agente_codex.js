@@ -20,8 +20,9 @@ const Agente = require('./agente');
 
 const CODEX_JS = process.env.CODEX_JS || path.join(os.homedir(), 'tools', 'codex', 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
 const CODEX_HOME = process.env.CODEX_HOME_REUNION || path.join(os.homedir(), '.codex-reunion');
-const MODEL = process.env.CODEX_MODEL || 'gpt-5.6-luna';
-const EFFORT = process.env.CODEX_EFFORT || 'low';
+// se leen en cada pregunta: server.js carga .env después de este archivo
+const modelo = () => process.env.CODEX_MODEL || 'gpt-5.6-luna';
+const esfuerzo = () => process.env.CODEX_EFFORT || 'medium';
 const TIMEOUT_MS = 12 * 60 * 1000;
 const MAX_A_LA_VEZ = 3; // preguntas de Codex al mismo tiempo; las demás esperan su turno
 const APAGADOS = ['shell_tool', 'apps', 'plugins', 'browser_use', 'browser_use_external', 'computer_use',
@@ -95,8 +96,8 @@ function correrCodex(prompt, clave, baseUrl, { sesion = null, guardar = false } 
   fs.mkdirSync(vacio, { recursive: true });
   const salida = path.join(os.tmpdir(), `reunion-codex-${clave}.txt`);
   const args = [CODEX_JS, 'exec', '--skip-git-repo-check', ...(guardar ? [] : ['--ephemeral']), '--ignore-user-config', '--json',
-    '-s', 'read-only', '-C', vacio, '-o', salida, '-m', MODEL,
-    '-c', `model_reasoning_effort=${toml(EFFORT)}`,
+    '-s', 'read-only', '-C', vacio, '-o', salida, '-m', modelo(),
+    '-c', `model_reasoning_effort=${toml(esfuerzo())}`,
     '-c', 'approval_policy="never"',
     '-c', 'web_search="live"',
     ...APAGADOS.flatMap(f => ['--disable', f]),

@@ -2309,11 +2309,12 @@
       }
       return { campos, medidas, valores, filas: [...groups.values()].map(g => g.map((n, i) => (i < campos.length ? n : round(n)))) };
     };
-    let campos = [...new Set([...ASIST_CAMPOS, ...(mine.rows || []), ...(mine.cols || [])])].filter(f => f !== VALUES && f !== 'No.' && fields.includes(f));
+    let campos = [...new Set([...ASIST_CAMPOS.slice(0, 3), ...(mine.cols || []), ...ASIST_CAMPOS, ...(mine.rows || [])])].filter(f => f !== VALUES && f !== 'No.' && fields.includes(f));
     let registros = pack(campos);
     while (campos.length > 3 && JSON.stringify(registros).length > ASIST_MAX) { campos = campos.slice(0, -1); registros = pack(campos); }
     return {
       hoja: sheetName, corte: cut ? 'diario' : 'semanal', filtros,
+      filas: (mine.rows || []).filter(f => f !== VALUES), columnas: (mine.cols || []).filter(f => f !== VALUES),
       desde_semana: mine.weekFrom && fields.includes(mine.weekFrom.field) ? currentWeek(mine) : null,
       valores: (mine.values || []).map(v => v.name || v.field), tabla, registros
     };
