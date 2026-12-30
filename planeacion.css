@@ -38,7 +38,7 @@ button, input, select { font: inherit; color: inherit; }
 
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 430px); }
 .lista { overflow: auto; padding: 14px 16px 24px; }
-aside { overflow: auto; background: #fff; border-left: 1px solid var(--linea); padding: 16px 18px 28px; }
+aside { overflow: auto; background: #fff; border-left: 1px solid var(--linea); padding: 16px 12px 28px 14px; }
 .estado { position: fixed; left: 16px; bottom: 14px; background: #16242e; color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 13px; }
 .estado:empty { display: none; }
 
@@ -125,7 +125,7 @@ tr.sel > * { background: var(--azul-claro) !important; }
 .clientes td.txt { font-size: 12.5px; line-height: 1.3; }
 .clientes .ya small { display: block; font-size: 11.5px; }
 .cajas th, .cajas td { padding: 5px 3px; }
-.cajas input { width: 42px; padding: 0 4px; appearance: textfield; }
+.cajas input { width: 39px; padding: 0 3px; appearance: textfield; }
 .cajas input::-webkit-inner-spin-button { appearance: none; }
 
 /* filtro de Cliente */
@@ -155,9 +155,11 @@ tr.sel > * { background: var(--azul-claro) !important; }
 .abre:hover { color: #0b5c8a; }
 .flecha { flex: none; color: var(--azul); }
 .abre[aria-expanded=true] .flecha { transform: rotate(90deg); }
-.abre[aria-expanded=true] { font-weight: 600; }
+.abre[aria-expanded=true] { color: var(--azul); }
 .cajas .flor td { padding: 3px; border-bottom: 0; color: var(--gris); font-size: 12.5px; }
-.cajas .flor td:first-child { padding-left: 22px; }
+.cajas .flor td:first-child { padding-left: 15px; }
+.cajas .abre { gap: 4px; }
+.cajas .flecha { width: 10px; height: 10px; margin-left: -2px; }
 .cajas tr:not(.flor) td { border-bottom: 0; border-top: 1px solid #e3e9ee; }
 .cajas .flor:has(+ tr:not(.flor)) td, .cajas .flor:last-child td { padding-bottom: 10px; }
 .totalFlor .abre { font-weight: 700; }
