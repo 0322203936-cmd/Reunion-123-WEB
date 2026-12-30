@@ -5,34 +5,68 @@
   const N = x => Math.round(x).toLocaleString('en-US');
   const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const dia = (s, n = 0) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 864e5);
-  const rango = s => { const a = dia(s), b = dia(s, 6); return `${a.getUTCDate()}${a.getUTCMonth() === b.getUTCMonth() ? '' : ` ${MES[a.getUTCMonth()]}`}–${b.getUTCDate()} ${MES[b.getUTCMonth()]}`; };
+  const dias = s => { const a = dia(s), b = dia(s, 6); return `${a.getUTCDate()}${a.getUTCMonth() === b.getUTCMonth() ? '' : ` ${MES[a.getUTCMonth()]}`}–${b.getUTCDate()} ${MES[b.getUTCMonth()]}`; };
   const fecha = s => `${dia(s).getUTCDate()} ${MES[dia(s).getUTCMonth()]} ${dia(s).getUTCFullYear()}`;
   const form = $('controles'), lista = $('lista'), panel = $('panel');
 
   let d = null, aj = {};              // datos del servidor y ajustes guardados
   let sel = { clientes: null };
+  let rango = null, rangoOk = null;   // semanas escogidas en Desde y Hasta: [sábado, sábado] (null = las de la opción)
   let todasFlores = false;            // ¿Qué flor usaría?: todas o las 15 principales
   let filtro = null;                  // nombres escogidos en Cliente (null = todos); no se guarda
   let pedido = 0;
 
   const estado = (t, ms = 2500) => { $('estado').textContent = t; clearTimeout(estado.t); if (ms) estado.t = setTimeout(() => { $('estado').textContent = ''; }, ms); };
 
+  // ------------------------------------------------------------ semanas
+  const mas = (sat, n) => dia(sat, n * 7).toISOString().slice(0, 10);
+  // número de semana, igual que en Reunion: la semana ISO del lunes que sigue a ese sábado
+  const numSem = sat => { const j = dia(sat, 5), a = Date.UTC(j.getUTCFullYear(), 0, 1); return Math.floor((j - a) / 864e5 / 7) + 1; };
+  function satsBase() {
+    const v = form.ver.value || '5';
+    if (v === 'otra') { if (!form.otra.value) return []; const x = dia(form.otra.value); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 1) % 7); const s = x.toISOString().slice(0, 10); return [0, 1, 2].map(i => mas(s, i)); }
+    if (!d) return [];
+    return v === '5' ? d.semanas.slice(1, 6).map(w => w.sat) : d.eventos[+v.slice(1)].sats;
+  }
+  function satsVer() {
+    if (!rango) return satsBase();
+    const l = []; for (let s = rango[0]; s <= rango[1]; s = mas(s, 1)) l.push(s);
+    return l;
+  }
+  function consulta() {
+    const q = new URLSearchParams({ base: form.base.value, tipos: [...form.querySelectorAll('[name=tipo]:checked')].map(x => x.value).join(',') });
+    if (rango || form.ver.value === 'otra') q.set('otra', satsVer().join(','));
+    if (rango && form.ver.value.startsWith('e')) q.set('anio', satsVer().join(','));
+    return String(q);
+  }
+  // Desde y Hasta: solo semanas futuras y como máximo d.maxVer juntas
+  function pintarRango() {
+    const sats = satsVer(), hay = !!d.maxVer && sats.length > 0;
+    for (const l of form.querySelectorAll('.lbRango')) l.hidden = !hay;
+    if (!hay) return;
+    const a = sats[0], b = sats[sats.length - 1], prox = d.semanas[1].sat, op = (s, v) => `<option value="${s}"${s === v ? ' selected' : ''}>Sem ${numSem(s)}</option>`;
+    const desde = [], hasta = [];
+    for (let i = d.maxVer - 1; i >= 0; i--) { const s = mas(b, -i); if (s >= prox || s === a) desde.push(op(s, a)); }
+    for (let i = 0; i < d.maxVer; i++) hasta.push(op(mas(a, i), b));
+    form.desde.innerHTML = desde.join(''); form.hasta.innerHTML = hasta.join('');
+  }
+
   // ------------------------------------------------------------ datos
   async function cargar(aviso) {
     const mio = ++pedido;
     if (aviso) estado(aviso, 0);
-    const q = new URLSearchParams({ base: form.base.value, tipos: [...form.querySelectorAll('[name=tipo]:checked')].map(x => x.value).join(',') });
-    if (form.ver.value === 'otra' && form.otra.value) q.set('otra', [0, 1, 2].map(i => dia(form.otra.value, i * 7).toISOString().slice(0, 10)).join(','));
+    const q = consulta();
     try {
       const r = await fetch(`/api/planeacion?${q}`);
       if (!r.ok) throw new Error();
       const x = await r.json();
       if (mio !== pedido) return;
-      d = x; aj = x.ajustes;
+      d = x; d.q = q; aj = x.ajustes; rangoOk = rango;
       opciones(); estado(''); pintar();
     } catch (e) {
       if (mio !== pedido) return;
-      estado('');
+      estado(''); rango = rangoOk;
+      if (d) pintar();
       if (!d) lista.innerHTML = '<div class="vacio"><p>No se pudieron leer los datos.</p><p><button class="boton" data-otra>Intentar otra vez</button></p></div>';
       else estado('No se pudieron actualizar los datos. Se ven los anteriores.', 6000);
     }
@@ -55,17 +89,14 @@
 
   function opciones() {
     const s = form.ver, v = s.value || '5';
-    const nums = sats => { const n = sats.map(x => d.semanas.find(w => w.sat === x)?.n).filter(Boolean); return n.length ? ` (sem ${n[0]} a ${n[n.length - 1]})` : ''; };
-    s.innerHTML = `<option value="5">Próximas 5 semanas${nums(d.semanas.slice(1, 6).map(w => w.sat))}</option>`
-      + d.eventos.map((e, i) => `<option value="e${i}">${esc(e.nombre)}${nums(e.sats)}</option>`).join('') + '<option value="otra">Otra fecha (3 semanas)</option>';
+    const nums = sats => { const n = sats.map(x => d.semanas.find(w => w.sat === x)?.n).filter(Boolean); return n.length && !d.maxVer ? ` (sem ${n[0]} a ${n[n.length - 1]})` : ''; };
+    s.innerHTML = `<option value="5">Próximas ${d.maxVer ? '' : '5 '}semanas${nums(d.semanas.slice(1, 6).map(w => w.sat))}</option>`
+      + d.eventos.map((e, i) => `<option value="e${i}">${esc(e.nombre)}${nums(e.sats)}</option>`).join('') + '<option value="otra">Otra fecha</option>';
     s.value = v;
   }
   // semanas (índices) de la lista de clientes
   function semanasVer() {
-    const v = form.ver.value;
-    if (v === '5') return [1, 2, 3, 4, 5];
-    const sats = v === 'otra' ? (form.otra.value ? [0, 1, 2].map(i => { const x = dia(form.otra.value, i * 7); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 1) % 7); return x.toISOString().slice(0, 10); }) : []) : d.eventos[+v.slice(1)].sats;
-    return sats.map(x => d.semanas.findIndex(w => w.sat === x)).filter(i => i > 0);
+    return satsVer().map(x => d.semanas.findIndex(w => w.sat === x)).filter(i => i > 0);
   }
 
   // ------------------------------------------------------------ cuentas
@@ -80,6 +111,7 @@
   function pintar() {
     if (!d) return;
     $('lbOtra').hidden = form.ver.value !== 'otra';
+    pintarRango();
     $('avisoTipo').hidden = !form.querySelector('[name=tipo][value=Estimado]').checked;
     const todos = clientesSin(semanasVer()), cs = filtro ? todos.filter(o => filtro.has(d.clientes[o.c].nombre)) : todos;
     $('nClientes').textContent = filtro ? `(${cs.length} de ${todos.length})` : `(${cs.length})`;
@@ -89,7 +121,7 @@
     [lista.scrollTop, lista.scrollLeft, panel.scrollTop] = guarda;
     if (foco) document.querySelector(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
   }
-  const cabezas = (ws, extra) => ws.map(w => `<th scope="col">Sem ${d.semanas[w].n}<small>${rango(d.semanas[w].sat)}</small>${extra ? extra(w) : ''}</th>`).join('');
+  const cabezas = (ws, extra) => ws.map(w => `<th scope="col">Sem ${d.semanas[w].n}<small>${dias(d.semanas[w].sat)}</small>${extra ? extra(w) : ''}</th>`).join('');
 
   // ---- Clientes sin pedido
   function clientesSin(ws) {
@@ -226,8 +258,14 @@
     } else if (i.name === 'vol') {
       const ws = semanasVer(), v = numero(i, 300); if (v === null || !ws.length) { i.value = ws.length ? volumen(ws[0]) : 100; return; }
       guardar(Object.fromEntries(ws.map(w => [`vol|${d.semanas[w].sat}`, v === 100 ? null : v])));
-    } else if (i.name === 'ver') { if (i.value === 'otra' && form.otra.value) cargar('Leyendo…'); else pintar(); if (i.value === 'otra') form.otra.focus(); }
-    else if (['otra', 'base', 'tipo'].includes(i.name)) cargar('Leyendo…');
+    } else if (i.name === 'ver') { rango = null; if (consulta() === d.q || (i.value === 'otra' && !form.otra.value)) { rangoOk = null; pintar(); } else cargar('Leyendo…'); if (i.value === 'otra') form.otra.focus(); }
+    else if (i.name === 'desde' || i.name === 'hasta') {
+      const s = satsVer(), b = satsBase(); rango = i.name === 'desde' ? [i.value, s[s.length - 1]] : [s[0], i.value];
+      if (rango[0] === b[0] && rango[1] === b[b.length - 1]) rango = null;
+      if (consulta() === d.q) { rangoOk = rango; pintar(); } else cargar('Leyendo…');
+    }
+    else if (i.name === 'otra') { rango = null; cargar('Leyendo…'); }
+    else if (['base', 'tipo'].includes(i.name)) cargar('Leyendo…');
   });
   form.addEventListener('submit', e => e.preventDefault());
   lista.innerHTML = '<p class="vacio">Leyendo pedidos e historial…</p>';

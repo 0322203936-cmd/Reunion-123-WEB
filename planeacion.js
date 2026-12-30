@@ -14,6 +14,7 @@ const { clienteWholesale, esWholesale } = require('./clientesWholesale');
 
 const COL = Object.fromEntries(A.HEADERS.map((h, i) => [h, i]));
 const SEMANAS = 8;
+const MAX_VER = 8; // semanas que se pueden ver juntas (Desde / Hasta)
 const DIA = 86400000;
 const EXCEL0 = Date.UTC(1899, 11, 30) / DIA; // día 0 de Excel, contado en días desde 1970
 const norm = v => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -182,7 +183,7 @@ async function historial(pool, sats, tipos, nom) {
 
 let cacheLibros = { clave: null };
 
-async function datos({ pool, libros, rev, base = 'auto', tipos = ['Pedido'], otra = [], hoy = hoyDia() }) {
+async function datos({ pool, libros, rev, base = 'auto', tipos = ['Pedido'], otra = [], comoAnio = [], hoy = hoyDia() }) {
   const clave = `${rev}|${hoy}`;
   if (cacheLibros.clave !== clave) {
     const { reunion, cosecha, rvp } = await libros();
@@ -204,9 +205,10 @@ async function datos({ pool, libros, rev, base = 'auto', tipos = ['Pedido'], otr
   let ult = s0 - 7;
   while (ult + 9 > finH) ult -= 7;
   const recientes = [ult - 21, ult - 14, ult - 7, ult];
+  const conAnio = new Set(comoAnio.map(sabado)); // semanas agregadas a una fecha fuerte: también se comparan con el año pasado
   const semanas = sats.map(sat => {
     const ev = eventoDe(sat);
-    return { sat, n: semanaNum(sat), ev: ev ? ev.nombre : null, evId: ev ? ev.sats[0] : null, base: sat === s0 ? null : base !== 'auto' ? base : ev ? 'anio' : 'reciente' };
+    return { sat, n: semanaNum(sat), ev: ev ? ev.nombre : null, evId: ev ? ev.sats[0] : null, base: sat === s0 ? null : base !== 'auto' ? base : ev || conAnio.has(sat) ? 'anio' : 'reciente' };
   });
   const pedir = new Set();
   for (const s of semanas) { if (s.base === 'anio') pedir.add(s.sat - 364); if (s.base === 'reciente') recientes.forEach(x => pedir.add(x)); }
@@ -286,7 +288,7 @@ async function datos({ pool, libros, rev, base = 'auto', tipos = ['Pedido'], otr
     if (DUDAS[c.nombre]) c.duda = DUDAS[c.nombre];
   }
   return {
-    hoy: iso(hoy), historialHasta: rango, recientes: recientes.map(semanaNum),
+    maxVer: MAX_VER, hoy: iso(hoy), historialHasta: rango, recientes: recientes.map(semanaNum),
     semanas: semanas.map(s => ({ ...s, sat: iso(s.sat), evId: s.evId ? iso(s.evId) : null })), grid: SEMANAS,
     eventos: evs.map(e => ({ nombre: e.nombre, sats: e.sats.map(iso) })),
     filas: [...suma].map(([k, t]) => [...JSON.parse(k), Math.round(t * 100) / 100]),
@@ -320,4 +322,4 @@ async function guardarAjustes(pool, cambios) {
   if (quita.length) await pool.query('DELETE FROM planeacion_ajustes WHERE clave = ANY($1)', [quita]);
 }
 
-module.exports = { datos, eventos, repartir, sabado, iso, deIso, hoyDia, prepararAjustes, leerAjustes, guardarAjustes };
+module.exports = { MAX_VER, datos, eventos, repartir, sabado, iso, deIso, hoyDia, prepararAjustes, leerAjustes, guardarAjustes };

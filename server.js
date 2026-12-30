@@ -1811,7 +1811,8 @@ data: ${JSON.stringify({ sheet: sheetName, cells: changed })}
       rev: ['reunion', 'cosecha', 'rvp'].map(bookRev).join('|'),
       base: ['auto', 'anio', 'reciente'].includes(p.get('base')) ? p.get('base') : 'auto',
       tipos: String(p.get('tipos') ?? 'Pedido').split(',').filter(t => ['Pedido', 'Estimado', 'Muestra'].includes(t)),
-      otra: String(p.get('otra') || '').split(',').filter(x => /^\d{4}-\d\d-\d\d$/.test(x) && !Number.isNaN(Date.parse(x))).slice(0, 6).map(Planeacion.deIso)
+      otra: String(p.get('otra') || '').split(',').filter(x => /^\d{4}-\d\d-\d\d$/.test(x) && !Number.isNaN(Date.parse(x))).slice(0, Planeacion.MAX_VER).map(Planeacion.deIso),
+      comoAnio: String(p.get('anio') || '').split(',').filter(x => /^\d{4}-\d\d-\d\d$/.test(x) && !Number.isNaN(Date.parse(x))).slice(0, Planeacion.MAX_VER).map(Planeacion.deIso)
     }), Planeacion.leerAjustes(pool)]);
     const cuerpo = await gzipAsync(JSON.stringify({ ...d, ajustes, pedidosDe: actualizarDataState.lastSuccessAt || null }), { level: 5 });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' });
