@@ -11,6 +11,7 @@
 
   let d = null, aj = {};              // datos del servidor y ajustes guardados
   let sel = { clientes: null };
+  let todasFlores = false;            // ¿Qué flor usaría?: todas o las 15 principales
   let filtro = null;                  // nombres escogidos en Cliente (null = todos); no se guarda
   let pedido = 0;
 
@@ -148,8 +149,8 @@
       <table class="cajas"><thead><tr><th scope="col">Producto</th>${vs.map(w => `<th scope="col">Sem ${d.semanas[w].n}</th>`).join('')}<th scope="col">Tallos</th></tr></thead><tbody>
       ${[...prods].sort((a, b) => t(b[1]) - t(a[1])).map(([p, o], i) => `<tr><td>${esc(p)}</td>${vs.map(w => o[w] ? `<td><input type="number" min="0" max="99999" step="1" class="edita${aj[claveCaja(o[w])] !== undefined ? ' cambio' : ''}" data-caja="${d.sug.indexOf(o[w])}" data-foco="k${d.sug.indexOf(o[w])}" value="${cajasDe(o[w])}" aria-label="Cajas de ${esc(p)}, semana ${d.semanas[w].n}"></td>` : '<td>–</td>').join('')}<td>${N(t(o))}</td></tr>`).join('')}</tbody></table>
       ${cambiados.length ? `<p class="linea"><button class="boton" data-regresar>Regresar a lo sugerido</button></p>` : ''}
-      <h2>¿Qué flor usaría?</h2><table><tbody>${[...flores].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([f, q]) => `<tr><td>${esc(f)}</td><td>${N(q)}</td></tr>`).join('')}</tbody></table>
-      ${flores.size > 15 ? `<p class="sub">Y otras ${flores.size - 15}.</p>` : ''}`;
+      <h2>¿Qué flor usaría?</h2><table><tbody>${[...flores].sort((a, b) => b[1] - a[1]).slice(0, todasFlores ? undefined : 15).map(([f, q]) => `<tr><td>${esc(f)}</td><td>${N(q)}</td></tr>`).join('')}</tbody></table>
+      ${flores.size > 15 ? `<p class="linea"><button class="enlace" data-flores data-foco="flores" aria-expanded="${todasFlores}">${todasFlores ? 'Ver solo las 15 principales' : `Ver todas (${flores.size})`}</button></p>` : ''}`;
   }
 
   // ---- filtro de Cliente, como el de Excel y el de las hojas de Reunion
@@ -200,7 +201,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const p = b.dataset;
-    if (p.cliente) { sel.clientes = +p.cliente; panel.scrollTop = 0; pintar(); }
+    if (p.cliente) { sel.clientes = +p.cliente; todasFlores = false; panel.scrollTop = 0; pintar(); }
     else if (p.inc) {
       const c = +p.c, cambios = {};
       for (const w of semanasVer()) if (d.sug.some(s => s[0] === c && s[2] === w)) cambios[`inc|${d.clientes[c].nombre}|${d.semanas[w].sat}`] = p.inc === '1';
@@ -210,6 +211,7 @@
     else if (p.otra !== undefined) cargar('Leyendo…');
     else if (p.filtro !== undefined) { if (menu) cerrarMenu(true); else abrirMenu(b); }
     else if (p.cancelar !== undefined) cerrarMenu(true);
+    else if (p.flores !== undefined) { todasFlores = !todasFlores; pintar(); }
     else if (p.quitar !== undefined) { filtro = null; pintar(); }
   });
   const numero = (i, max) => { const v = Number(i.value); return i.value.trim() === '' || !Number.isFinite(v) || v < 0 || v > max ? null : v; };
