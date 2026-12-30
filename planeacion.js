@@ -10,6 +10,7 @@
 // ============================================================================
 const A = require('./appendBuilder');
 const CosechaCor = require('./cosechaCor');
+const { clienteWholesale, esWholesale } = require('./clientesWholesale');
 
 const COL = Object.fromEntries(A.HEADERS.map((h, i) => [h, i]));
 const SEMANAS = 8;
@@ -81,6 +82,7 @@ function nombrador(reunion, cosecha, rvp) {
 
 const clienteDe = (cust, no) => {
   const c = norm(cust);
+  if (esWholesale(c)) return clienteWholesale(no); // el cliente real viene en el No.
   const m = /^GALLERIA FARMS$/i.test(c) && /^ESTIMADO (\d{3,6})\b/i.exec(norm(no)); // "ESTIMADO 2422 01022027" -> GALLERIA #2422
   return m ? `GALLERIA #${m[1]}` : c;
 };
@@ -210,7 +212,7 @@ async function datos({ pool, libros, rev, base = 'auto', tipos = ['Pedido'], otr
   for (const s of semanas) { if (s.base === 'anio') pedir.add(s.sat - 364); if (s.base === 'reciente') recientes.forEach(x => pedir.add(x)); }
   const [hist, ultimos] = await Promise.all([
     historial(pool, [...pedir], tipos, nom),
-    pool.query({ rowMode: 'array', text: "SELECT cust_name, max(load_date)::text FROM posco_historial WHERE tipo = 'Pedido' AND load_date <= $1 GROUP BY 1", values: [iso(hoy)] })
+    pool.query({ rowMode: 'array', text: "SELECT cust_name, CASE WHEN upper(trim(cust_name)) = 'WHOLESALE' THEN no_orden END, max(load_date)::text FROM posco_historial WHERE tipo = 'Pedido' AND load_date <= $1 GROUP BY 1, 2", values: [iso(hoy)] })
   ]);
 
   const clientes = []; const idx = new Map();
@@ -277,7 +279,7 @@ async function datos({ pool, libros, rev, base = 'auto', tipos = ['Pedido'], otr
     }
   }
   const ultimo = new Map();
-  for (const [c, d] of ultimos.rows) { const n = norm(c); if (!ultimo.has(n) || ultimo.get(n) < d) ultimo.set(n, d); }
+  for (const [c, no, d] of ultimos.rows) { const n = esWholesale(c) ? clienteWholesale(no) : norm(c); if (!ultimo.has(n) || ultimo.get(n) < d) ultimo.set(n, d); }
   for (const c of clientes) {
     c.ult = ultimo.get(c.nombre) || null;
     c.activo = futuro.has(c.nombre) || (c.ult !== null && deIso(c.ult) >= hoy - 30);
