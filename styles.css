@@ -1,8 +1,8 @@
 :root {
-  --excel-green: #107c41;
-  --excel-green-dark: #0c5e31;
-  --excel-green-light: #e6f4ea;
-  --excel-selection-border: #107c41;
+  --excel-green: #074c73;
+  --excel-green-dark: #053a58;
+  --excel-green-light: #e6f0f6;
+  --excel-selection-border: #074c73;
   --excel-header-bg: #f3f4f6;
   --excel-header-border: #d1d5db;
   --excel-grid-border: #e2e8f0;
@@ -612,7 +612,7 @@ html, body {
 }
 
 .excel-grid thead th.active-col-header {
-  background: #d1fae5;
+  background: #d6e7f1;
   color: var(--excel-green-dark);
   border-bottom: 2px solid var(--excel-green);
 }
@@ -641,7 +641,7 @@ html, body {
 }
 
 .excel-grid tbody th.row-header.active-row-header {
-  background: #d1fae5;
+  background: #d6e7f1;
   color: var(--excel-green-dark);
   font-weight: 700;
   border-right: 2px solid var(--excel-green);
@@ -675,20 +675,20 @@ html, body {
 }
 
 .excel-grid tbody td.in-selection-range:not(.selected-cell) {
-  box-shadow: inset 0 0 0 999px rgba(16, 124, 65, 0.16);
+  box-shadow: inset 0 0 0 999px rgba(7, 76, 115, 0.16);
 }
 
 .excel-grid tbody td.sel-edge-top {
-  border-top: 2px solid #107c41 !important;
+  border-top: 2px solid #074c73 !important;
 }
 .excel-grid tbody td.sel-edge-bottom {
-  border-bottom: 2px solid #107c41 !important;
+  border-bottom: 2px solid #074c73 !important;
 }
 .excel-grid tbody td.sel-edge-left {
-  border-left: 2px solid #107c41 !important;
+  border-left: 2px solid #074c73 !important;
 }
 .excel-grid tbody td.sel-edge-right {
-  border-right: 2px solid #107c41 !important;
+  border-right: 2px solid #074c73 !important;
 }
 
 .cell-fill-handle {
@@ -697,7 +697,7 @@ html, body {
   bottom: -3px;
   width: 7px;
   height: 7px;
-  background: #107c41;
+  background: #074c73;
   border: 1px solid #ffffff;
   cursor: crosshair;
   z-index: 25;
@@ -709,19 +709,19 @@ html, body {
 }
 
 .excel-grid tbody td.autofill-preview-cell {
-  outline: 1.5px dashed #107c41 !important;
+  outline: 1.5px dashed #074c73 !important;
   outline-offset: -1.5px;
-  background-color: rgba(16, 124, 65, 0.08) !important;
+  background-color: rgba(7, 76, 115, 0.08) !important;
 }
 
 @keyframes excelMarchingAnts {
-  0% { outline-color: #107c41; }
-  50% { outline-color: #34d399; }
-  100% { outline-color: #107c41; }
+  0% { outline-color: #074c73; }
+  50% { outline-color: #5b9dc0; }
+  100% { outline-color: #074c73; }
 }
 
 .excel-grid tbody td.copied-range-cell {
-  outline: 2px dashed #107c41 !important;
+  outline: 2px dashed #074c73 !important;
   outline-offset: -2px;
   animation: excelMarchingAnts 0.9s infinite linear;
   z-index: 6;
@@ -880,7 +880,7 @@ html, body {
   border-radius: 50%;
   border: 1px solid #cbd5e1;
   background: #ffffff;
-  color: #0f5132;
+  color: #074c73;
   font-weight: 700;
   font-size: 13px;
   cursor: pointer;
@@ -891,15 +891,15 @@ html, body {
 }
 
 .add-sheet-btn:hover {
-  background: #dcfce7;
-  border-color: #16a34a;
+  background: #d6e7f1;
+  border-color: #074c73;
 }
 
 /* Status Bar */
 .excel-statusbar {
   height: 24px;
-  background: #0f5132;
-  color: #ecfdf5;
+  background: #074c73;
+  color: #eef5f9;
   font-size: 11px;
   display: flex;
   align-items: center;
@@ -983,8 +983,8 @@ html, body {
 }
 
 .excel-context-item:hover {
-  background: #f0fdf4;
-  color: #166534;
+  background: #eef5f9;
+  color: #074c73;
 }
 
 .excel-context-item.danger:hover {
@@ -1044,7 +1044,7 @@ html, body {
 /* last result next to each POSCO button (hover: rows, or the reason when it failed) */
 .top-util-btn.is-running { font-variant-numeric: tabular-nums; }
 .update-last {
-  font-size: 10.5px; color: rgba(255, 255, 255, 0.82); margin: 0 10px 0 5px; white-space: nowrap; cursor: default;
+  font-size: 10.5px; color: rgba(255, 255, 255, 0.95); margin: 0 10px 0 5px; white-space: nowrap; cursor: default;
 }
 .update-last.update-failed { color: #ffd0d0; font-weight: 700; text-decoration: underline dotted; }
 
@@ -1347,8 +1347,8 @@ html, body {
   gap: 10px;
   padding: 6px 10px;
   border-radius: 6px;
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
+  background: #eef5f9;
+  border: 1px solid #bcd8e8;
   font-size: 12px;
 }
 
@@ -1400,7 +1400,7 @@ html, body {
 
 .homolog-bd.picking {
   border: 2px solid var(--excel-green);
-  box-shadow: 0 0 0 3px rgba(16, 124, 65, 0.15);
+  box-shadow: 0 0 0 3px rgba(7, 76, 115, 0.15);
   cursor: default;
 }
 
@@ -2399,7 +2399,7 @@ body.pv-panel-open.pv-panel-min .spreadsheet-viewport {
   text-align: left;
   cursor: pointer;
 }
-.hide-menu-item:hover { background: #ecfdf5; }
+.hide-menu-item:hover { background: #eef5f9; }
 .hide-menu-item .chk { width: 14px; color: var(--excel-green); font-weight: 700; }
 .hide-menu-item .lbl { flex: 1; }
 .hide-menu-item .key { color: #94a3b8; font-size: 11px; }
@@ -2510,7 +2510,7 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
 .hm-sub-head { margin-top: 4px; }
 .hm-stat { font-size: 11.5px; font-weight: 500; color: #64748b; }
 .hm-search { width: 100%; height: 30px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 13px; }
-.hm-search:focus { outline: none; border-color: var(--excel-green); box-shadow: 0 0 0 2px rgba(16, 124, 65, 0.15); }
+.hm-search:focus { outline: none; border-color: var(--excel-green); box-shadow: 0 0 0 2px rgba(7, 76, 115, 0.15); }
 .hm-check { font-size: 12px; color: #475569; display: flex; align-items: center; gap: 6px; }
 .hm-list { flex: 1; overflow: auto; border: 1px solid #e2e8f0; border-radius: 6px; min-height: 0; }
 .hm-item {
@@ -2518,8 +2518,8 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
   padding: 6px 10px; font-size: 12.5px; color: #1f2937;
   border-bottom: 1px solid #f1f5f9; cursor: pointer;
 }
-.hm-item:hover { background: #f0fdf4; }
-.hm-item.sel { background: #dcfce7; font-weight: 600; }
+.hm-item:hover { background: #eef5f9; }
+.hm-item.sel { background: #d6e7f1; font-weight: 600; }
 .hm-item .hm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-badge { min-width: 22px; text-align: center; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 10px; background: #dcfce7; color: #166534; }
 .hm-left .hm-item.pending .hm-name { color: #dc2626; }
@@ -2530,7 +2530,7 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
 .hm-chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 4px 3px 9px; border-radius: 14px; font-size: 12px;
-  background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0;
+  background: #eef5f9; color: #074c73; border: 1px solid #8fbbd3;
 }
 .hm-chip.gone { background: #fef3c7; color: #92400e; border-color: #fde68a; }
 .hm-chip button { border: none; background: transparent; cursor: pointer; color: inherit; font-size: 11px; padding: 0 4px; border-radius: 8px; }
@@ -2544,16 +2544,16 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
 .hm-drag-src { opacity: 0.45; }
 .hm-hint { font-weight: 400; font-size: 11.5px; color: #94a3b8; }
 .hm-dragging .hm-left .hm-list,
-.hm-dragging [data-chips] { outline: 2px dashed #86efac; outline-offset: 2px; border-radius: 6px; }
-.hm-item.hm-drop { background: #bbf7d0 !important; box-shadow: inset 3px 0 0 var(--excel-green); }
-[data-chips].hm-drop { background: #f0fdf4; }
+.hm-dragging [data-chips] { outline: 2px dashed #8fbbd3; outline-offset: 2px; border-radius: 6px; }
+.hm-item.hm-drop { background: #bcd8e8 !important; box-shadow: inset 3px 0 0 var(--excel-green); }
+[data-chips].hm-drop { background: #eef5f9; }
 [data-list="combos"].hm-drop { outline: 2px dashed #fca5a5 !important; background: #fef2f2; }
 .hm-chips { min-height: 34px; }
 .hm-left .hm-item[draggable="true"] { cursor: grab; }
 .hm-dragging-flower .hm-left .hm-list { outline: none; }
-.hm-dragging-flower [data-list="combos"] { outline: 2px dashed #86efac; outline-offset: 2px; }
-.hm-combo.mine { background: #ecfdf5; box-shadow: inset 3px 0 0 var(--excel-green); }
-.hm-combo.mine .hm-name { font-weight: 600; color: #065f46; }
+.hm-dragging-flower [data-list="combos"] { outline: 2px dashed #8fbbd3; outline-offset: 2px; }
+.hm-combo.mine { background: #eef5f9; box-shadow: inset 3px 0 0 var(--excel-green); }
+.hm-combo.mine .hm-name { font-weight: 600; color: #074c73; }
 .hm-x { border: none; background: transparent; color: #dc2626; cursor: pointer; font-size: 11px; padding: 1px 5px; border-radius: 8px; }
 .hm-x:hover { background: #fee2e2; }
 .hm-dialog { position: relative; }
@@ -2624,7 +2624,7 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
   border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 4px;
   font-size: 11.5px; padding: 2px 8px; cursor: pointer; color: #1f2937;
 }
-.cor-panel button:hover { background: #ecfdf5; border-color: #86efac; }
+.cor-panel button:hover { background: #eef5f9; border-color: #8fbbd3; }
 .cor-panel .cm-x { border: none; background: transparent; color: #64748b; }
 
 /* pivot tables: expand / collapse buttons */
@@ -2653,8 +2653,8 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
   border: 1px solid #94a3b8; border-radius: 3px; background: #ffffff; color: #334155;
   font-size: 11px; line-height: 14px; padding: 1px 8px; cursor: pointer;
 }
-.pv-corte-btn:hover { background: #ecfdf5; border-color: #16a34a; }
-.pv-corte-btn.active { background: #15803d; border-color: #15803d; color: #ffffff; font-weight: 600; }
+.pv-corte-btn:hover { background: #eef5f9; border-color: #074c73; }
+.pv-corte-btn.active { background: #074c73; border-color: #074c73; color: #ffffff; font-weight: 600; }
 
 /* pivot field panel: where a dragged field will land inside a zone */
 .pv-chip.drop-before { box-shadow: 0 -3px 0 var(--excel-green); }
@@ -2666,7 +2666,7 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
   font-size: 10px; border: 1px solid #94a3b8; border-radius: 2px; background: #ffffff; color: #334155; cursor: pointer;
 }
 .pv-filter-cell:hover { background: #e2e8f0; }
-.pv-filter-cell.active { background: #dcfce7; border-color: var(--excel-green); color: var(--excel-green); }
+.pv-filter-cell.active { background: #d6e7f1; border-color: var(--excel-green); color: var(--excel-green); }
 .pv-field-menu { width: 270px; }
 .pv-menu-field { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: #475569; margin-bottom: 6px; }
 .pv-menu-field select { height: 26px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; }
@@ -2674,7 +2674,7 @@ body.sheet-unlocked #btnHideMenu::before { content: '🔓 Desbloqueada · '; fon
 .pv-menu-sort button, .pv-menu-clear {
   text-align: left; border: none; background: transparent; padding: 4px 6px; font-size: 12px; border-radius: 4px; cursor: pointer; color: #1f2937;
 }
-.pv-menu-sort button:hover, .pv-menu-clear:hover { background: #ecfdf5; }
+.pv-menu-sort button:hover, .pv-menu-clear:hover { background: #eef5f9; }
 .pv-menu-sort button.on { font-weight: 700; color: var(--excel-green); }
 .pv-menu-clear { color: #64748b; margin-bottom: 4px; }
 
@@ -2710,17 +2710,17 @@ body.pv-panel-open .pv-dg-panel { right: 312px; }
 body.pv-panel-open.pv-panel-min .pv-dg-panel { right: 40px; }
 
 /* Asistente: icono de chat abajo a la derecha y su panel */
-.agente-fab { position: fixed; right: 18px; bottom: 64px; z-index: 99990; width: 52px; height: 52px; border-radius: 50%; border: 0; background: #217346; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.28); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.agente-fab { position: fixed; right: 18px; bottom: 64px; z-index: 99990; width: 52px; height: 52px; border-radius: 50%; border: 0; background: #074c73; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.28); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .agente-fab:hover { background: #1a5c38; }
 .agente-fab.agente-open { background: #1a5c38; }
 .agente-panel { position: fixed; right: 18px; bottom: 126px; z-index: 99991; width: 400px; max-width: calc(100vw - 36px); height: 560px; max-height: calc(100vh - 156px); background: #fff; border-radius: 10px; box-shadow: 0 10px 34px rgba(0,0,0,.28); display: flex; flex-direction: column; font: 13px "Segoe UI", Arial, sans-serif; color: #222; overflow: hidden; }
 .agente-panel[hidden] { display: none; }
-.agente-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: #217346; color: #fff; font-weight: 600; font-size: 14px; }
+.agente-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: #074c73; color: #fff; font-weight: 600; font-size: 14px; }
 .agente-head-btns button { background: transparent; border: 1px solid rgba(255,255,255,.5); color: #fff; border-radius: 4px; padding: 2px 8px; margin-left: 6px; cursor: pointer; font-size: 12px; }
 .agente-msgs { flex: 1; overflow-y: auto; padding: 12px; background: #f6f7f8; }
 .agente-empty { color: #666; text-align: center; margin-top: 40px; line-height: 1.5; }
 .agente-msg { margin: 0 0 10px; padding: 8px 11px; border-radius: 10px; line-height: 1.45; max-width: 92%; word-wrap: break-word; }
-.agente-user { background: #217346; color: #fff; margin-left: auto; white-space: pre-wrap; }
+.agente-user { background: #074c73; color: #fff; margin-left: auto; white-space: pre-wrap; }
 .agente-bot { background: #fff; border: 1px solid #e1e4e8; }
 .agente-error { background: #fdecee; border-color: #f3c2c8; color: #9b1c2c; }
 .agente-bot p { margin: 0 0 6px; }
@@ -2739,9 +2739,9 @@ body.pv-panel-open.pv-panel-min .pv-dg-panel { right: 40px; }
 .agente-pass { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 6px 8px; border: 1px solid #bbb; border-radius: 4px; font-size: 13px; }
 .agente-row { display: flex; gap: 6px; }
 .agente-row textarea { flex: 1; resize: none; padding: 6px 8px; border: 1px solid #bbb; border-radius: 4px; font: 13px "Segoe UI", Arial, sans-serif; }
-.agente-row button { border: 0; background: #217346; color: #fff; border-radius: 4px; padding: 0 14px; cursor: pointer; font-weight: 600; }
+.agente-row button { border: 0; background: #074c73; color: #fff; border-radius: 4px; padding: 0 14px; cursor: pointer; font-weight: 600; }
 .agente-msgs { user-select: text; -webkit-user-select: text; cursor: auto; }
-.agente-copy { display: block; margin: 6px 0 0 auto; background: #fff; border: 1px solid #c9d1d9; color: #217346; border-radius: 4px; padding: 1px 8px; font-size: 11px; cursor: pointer; user-select: none; }
+.agente-copy { display: block; margin: 6px 0 0 auto; background: #fff; border: 1px solid #c9d1d9; color: #074c73; border-radius: 4px; padding: 1px 8px; font-size: 11px; cursor: pointer; user-select: none; }
 .agente-copy:hover { background: #eef3f0; }
 .agente-rsz { position: absolute; z-index: 2; }
 .agente-rsz-l { left: 0; top: 12px; bottom: 0; width: 6px; cursor: ew-resize; }
@@ -2754,7 +2754,7 @@ body.agente-resizing, body.agente-resizing * { user-select: none !important; }
 .sim-banner{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:99992;display:flex;align-items:center;gap:10px;max-width:90vw;padding:6px 12px;background:#ffd43b;color:#222;border:1px solid #e0a800;border-radius:8px;box-shadow:0 3px 10px rgba(0,0,0,.2);font:13px Segoe UI,Arial,sans-serif}
 .sim-banner .sim-labels{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45vw}
 .sim-banner button{padding:3px 10px;border:1px solid #b88a00;background:#fff;border-radius:4px;cursor:pointer;font:inherit}
-.sim-banner button[data-restaurar]{background:#217346;color:#fff;border-color:#217346}
+.sim-banner button[data-restaurar]{background:#074c73;color:#fff;border-color:#074c73}
 td.sim-cell{box-shadow:inset 0 0 0 2px #f08c00}
 td.sim-cell{background-image:linear-gradient(225deg,#f08c00 7px,transparent 7px),linear-gradient(rgba(255,170,40,.35),rgba(255,170,40,.35))!important}
 .sim-table small{color:#666;margin-left:4px}
@@ -2777,7 +2777,7 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 /* ---- Dashboards del asistente (dashboard.js) ---- */
 .dash-win{position:fixed;top:70px;right:24px;width:min(920px,calc(100vw - 48px));height:min(640px,calc(100vh - 120px));z-index:99989;display:flex;flex-direction:column;background:#fff;border:1px solid #c8c8c8;border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.25);resize:both;overflow:hidden;min-width:420px;min-height:260px;font:13px Segoe UI,Arial,sans-serif;color:#191919}
 .dash-win.dash-max{top:8px!important;left:8px!important;right:8px!important;width:auto;height:calc(100vh - 16px)}
-.dash-head{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#217346;color:#fff;cursor:move;user-select:none}
+.dash-head{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#074c73;color:#fff;cursor:move;user-select:none}
 .dash-title{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dash-when{opacity:.85;font-size:12px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dash-btns{display:flex;gap:6px}
@@ -2802,7 +2802,7 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .dash-table th{position:sticky;top:0;background:#f1f3f4;text-align:left;font-weight:600}
 .dash-table th,.dash-table td{border-bottom:1px solid #eee;padding:3px 8px;white-space:nowrap}
 .dash-table td.num{text-align:right;font-variant-numeric:tabular-nums}
-.dash-asTable summary{cursor:pointer;color:#217346;font-size:12px;margin-top:4px}
+.dash-asTable summary{cursor:pointer;color:#074c73;font-size:12px;margin-top:4px}
 .dash-note{color:#888;font-size:11px;margin-top:4px}
 .dash-err{color:#b00020}
 .dash-empty{color:#888;padding:20px 0;text-align:center}
@@ -2813,10 +2813,10 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 /* pestañas del asistente: Chat / Conversaciones / Dashboards (se guardan en esta PC) */
 .agente-tabs{display:flex;border-bottom:1px solid #ddd;background:#fff}
 .agente-tabs button{flex:1;border:0;background:none;padding:7px 4px;cursor:pointer;font:13px Segoe UI,Arial,sans-serif;color:#555;border-bottom:2px solid transparent}
-.agente-tabs button.active{color:#217346;border-bottom-color:#217346;font-weight:600}
+.agente-tabs button.active{color:#074c73;border-bottom-color:#074c73;font-weight:600}
 .agente-list{flex:1;overflow-y:auto;padding:8px;background:#f6f7f8}
 .agente-item{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e2e2e2;border-radius:6px;padding:7px 8px;margin-bottom:6px}
-.agente-item.current{border-color:#217346}
+.agente-item.current{border-color:#074c73}
 .agente-item-main{flex:1;min-width:0;cursor:pointer}
 .agente-item-t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agente-item-d{color:#777;font-size:11px}
@@ -2825,7 +2825,7 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .agente-panel [hidden]{display:none!important}
 
 /* ---- Tema azul petróleo (2026-12-18): barras de arriba y abajo, libro activo, pestaña activa y asistente.
-   Para regresar al verde basta con borrar este bloque. La selección de celdas y lo demás sigue verde. ---- */
+   La selección de celdas y los botones usan el mismo azul desde 2026-12-29 (variables --excel-* al inicio). ---- */
 .excel-titlebar { background: #074c73; }
 .wb-switch a { color: #b9d3e3; }
 .wb-switch a.active { background: #ffffff; color: #074c73; }
@@ -2866,3 +2866,73 @@ td.sim-cell.sim-new{background-image:linear-gradient(225deg,#d9480f 7px,transpar
 .agente-hola-t b { color: #1d2731; }
 .agente-fila { display: flex; align-items: flex-end; gap: 7px; margin-bottom: 10px; }
 .agente-fila .agente-msg { margin: 0; min-width: 0; }
+
+/* ---- Barra de arriba más transparente (2026-12-29). El número .75 es la fuerza del color:
+   más bajo = más transparente (con menos de .7 las letras blancas ya no se leen bien). ---- */
+:root { --barra: linear-gradient(rgba(7, 76, 115, .75), rgba(7, 76, 115, .75)), #ffffff; }
+.excel-titlebar { background: var(--barra); color: #ffffff; }
+.excel-titlebar .wb-switch a:not(.active), .excel-titlebar .top-util-btn { color: #ffffff; }
+.excel-titlebar .top-util-btn { border-color: rgba(255, 255, 255, .45); }
+.excel-titlebar .top-util-btn:hover { background: rgba(255, 255, 255, .16); }
+/* la de abajo, gris como la de las pestañas */
+.excel-statusbar, .excel-statusbar * { color: #475569; }
+.excel-statusbar { background: #e2e8f0; border-top: 1px solid #cbd5e1; }
+.excel-statusbar button { background: #ffffff; border-color: #cbd5e1; }
+.excel-statusbar button:hover { background: #f1f5f9; }
+
+/* ---- Barra de arriba: los botones van siempre en un renglón (2026-12-29). Si falta espacio,
+   se recortan con "…" los textos "Última: …" (completos al pasar el mouse), no los botones. ---- */
+.titlebar-left { flex: 0 1 auto; min-width: 0; }
+.titlebar-right { flex: none; }
+.excel-titlebar { gap: 6px; }
+.titlebar-left > :not(.update-last) { flex: none; }
+.titlebar-left > .update-last:not(.update-failed) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.top-util-btn, .wb-switch a { white-space: nowrap; }
+@media (max-width: 1500px) { .titlebar-left > .update-last { margin: 0; } }
+
+/* ---- Asistente: panel claro y flor (2026-12-29). Lo de antes está en antes/2026-12-29-asistente ---- */
+.agente-panel{width:430px;height:620px;border:1px solid #d5dde4;border-radius:14px;box-shadow:0 1px 2px rgba(15,35,50,.06),0 18px 48px rgba(15,35,50,.20);color:#1c2b36;font:14px/1.5 Inter,"Segoe UI",Arial,sans-serif}
+.agente-head{background:#fff;color:#12303f;padding:14px 16px 10px;font-size:15px;font-weight:650}
+.agente-head-btns{display:flex;gap:4px}
+.agente-head-btns button{border:0;color:#3f5564;font:500 13px Inter,"Segoe UI",sans-serif;height:32px;min-width:32px;padding:0 10px;margin:0;border-radius:8px}
+.agente-head-btns button:hover{background:#eef3f6;color:#074c73}
+.agente-tabs{padding:0 16px;gap:20px;border-bottom:1px solid #e3e9ed}
+.agente-tabs button{flex:none;padding:8px 0 10px;font:500 13px Inter,"Segoe UI",sans-serif;color:#5d6f7c;margin-bottom:-1px}
+.agente-msgs{background:#fff;padding:18px 16px}
+.agente-msg{line-height:1.55}
+.agente-user{background:#e4eef4;color:#12303f;border-radius:14px 14px 4px 14px;padding:9px 13px;margin-bottom:16px;max-width:82%;width:fit-content}
+.agente-bot{background:none;border:0;padding:0;max-width:100%;border-radius:0}
+.agente-bot.agente-error{background:#fdf1f1;border:1px solid #f0cfd0;border-radius:10px;padding:10px 12px}
+.agente-bot p{margin:0 0 8px}
+.agente-bot table{display:table;width:100%;font-size:13px;margin:10px 0 12px}
+.agente-bot th,.agente-bot td{border:1px solid #c9d5dd;padding:6px 9px}
+.agente-bot th{background:#e4eef4;color:#12303f;font-weight:600;font-size:12.5px}
+.agente-bot tr:nth-child(odd) td{background:#f7fafb}
+.agente-bot .num{text-align:right;font-variant-numeric:tabular-nums}
+.agente-copy{margin:0;border:0;background:none;padding:2px 0;color:#5d6f7c;font:500 12px Inter,"Segoe UI",sans-serif}
+.agente-copy:hover{background:none;color:#074c73;text-decoration:underline}
+.agente-form{border:0;padding:0 16px 16px}
+.agente-row{border:1px solid #c4d0d8;border-radius:12px;padding:6px 6px 6px 12px;align-items:flex-end;background:#fff}
+.agente-row:focus-within{border-color:#074c73;box-shadow:0 0 0 3px rgba(7,76,115,.12)}
+.agente-row textarea{border:0;outline:0;padding:6px 0;font:14px/1.45 Inter,"Segoe UI",Arial,sans-serif;color:#1c2b36;background:none}
+.agente-row textarea::placeholder{color:#6b7c88}
+.agente-row button{height:36px;border-radius:8px;padding:0 16px;font:600 13px Inter,"Segoe UI",sans-serif}
+.agente-row button:hover{background:#0a5d8a}
+.agente-list{background:#fff;padding:6px 16px}
+.agente-item{border:0;border-bottom:1px solid #e6ecef;border-radius:0;padding:12px 0;margin:0;background:none}
+.agente-item-t{font-weight:500;color:#12303f}.agente-item.current .agente-item-t{color:#074c73;font-weight:650}
+.agente-item-d{color:#5d6f7c;font-size:12px}
+.agente-item button{font:500 12px Inter,"Segoe UI",sans-serif;color:#5d6f7c;opacity:1;padding:6px 8px;border-radius:6px}
+.agente-nombre img { display: block; flex: none; }
+.agente-tabla { overflow-x: auto; } /* las tablas anchas se recorren de lado */
+.agente-row textarea { field-sizing: content; max-height: 120px; } /* crece con el texto; sin soporte se queda en 1 renglón */
+.agente-msgs, .agente-list { scrollbar-width: thin; scrollbar-color: #c4d0d8 transparent; }
+.agente-hola { text-align: left; color: #1c2b36; }
+.agente-hola-t { background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 4px; font-size: 19px; line-height: 1.3; font-weight: 650; letter-spacing: -.01em; color: #12303f; }
+.agente-hola p { margin: 0 0 14px; color: #5d6f7c; }
+.agente-ej { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid #e6ecef; padding: 9px 0; font: 14px/1.4 Inter, "Segoe UI", sans-serif; color: #12303f; cursor: pointer; }
+.agente-ej span { display: block; font-size: 12px; color: #5d6f7c; }
+.agente-ej:hover { color: #074c73; background: #f6f9fb; }
+.agente-panel button:focus-visible, .agente-fab:focus-visible { outline: 2px solid #074c73; outline-offset: 2px; }
+.agente-fab, .agente-fab:hover, .agente-fab.agente-open { width: 56px; height: 56px; padding: 0; background: #fff; border: 1.5px solid #074c73; box-shadow: 0 6px 18px rgba(15, 35, 50, .22); }
+.agente-fab:hover, .agente-fab.agente-open { background: #eef5f9; }

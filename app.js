@@ -160,12 +160,35 @@
       const rev = bookRevs.get(key);
       if (!book || !rev) return;
       if ([...progressiveSheets].some(id => id.startsWith(`${key}:`))) { storeBookSoon(key, delay); return; }
-      const run = () => {
+      const calc = workbookEngineCache.get(key);
+      if (calc && calc.pending) { storeBookSoon(key, 1000); return; }
+      // written a few thousand cells at a time: turning a whole book into text at once froze the page.
+      // (a cell that changes meanwhile comes again from the server: the copy says it is at `rev`)
+      const run = async () => {
         try {
-          const sheets = {};
-          for (const [name, sheet] of Object.entries(book.sheets || {})) sheets[name] = sharedView(sheet);
-          const json = JSON.stringify({ ...book, sheets });
-          storeBook(key, new Response(json, { headers: { 'Content-Type': 'application/json', 'X-Book-Rev': rev, 'X-Stored-At': String(Date.now()) } }));
+          const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+          const { sheets: all, ...rest } = book;
+          const parts = [JSON.stringify(rest).slice(0, -1), Object.keys(rest).length ? ',"sheets":{' : '"sheets":{'];
+          let firstSheet = true;
+          for (const name of Object.keys(all || {})) {
+            if (!all[name]) continue;
+            const { cells, ...props } = sharedView(all[name]);
+            const head = JSON.stringify(props);
+            parts.push(`${firstSheet ? '' : ','}${JSON.stringify(name)}:${head.slice(0, -1)}${head === '{}' ? '' : ','}"cells":{`);
+            firstSheet = false;
+            let text = '', n = 0, first = true;
+            for (const coord of Object.keys(cells || {})) {
+              const cell = JSON.stringify(cells[coord]);
+              if (cell === undefined) continue;
+              text += `${first ? '' : ','}${JSON.stringify(coord)}:${cell}`;
+              first = false;
+              if (++n % 4000 === 0) { parts.push(text); text = ''; await pause(); }
+            }
+            parts.push(text, '}}');
+          }
+          parts.push('}}');
+          if (workbookCache.get(key) !== book) return; // replaced meanwhile: the new one is stored on its own
+          await storeBook(key, new Response(new Blob(parts), { headers: { 'Content-Type': 'application/json', 'X-Book-Rev': rev, 'X-Stored-At': String(Date.now()) } }));
         } catch (e) { /* kept for the next time */ }
       };
       if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 15000 });
@@ -323,7 +346,7 @@
         // Recalculate in the background so the click only has to swap the
         // already-loaded workbook and paint its current sheet.
         const warmEngine = new window.FormulaEngine(ready);
-        warmEngine.recalculateAll();
+        warmEngine.recalculateSoon();
         workbookCache.set(key, ready);
         workbookEngineCache.set(key, warmEngine);
         return ready;
@@ -358,11 +381,17 @@
     engine = workbookEngineCache.get(WB_KEY) || new window.FormulaEngine(workbook);
     const pend = pendingBg.get(WB_KEY);
     pendingBg.delete(WB_KEY);
-    if (!workbookEngineCache.has(WB_KEY)) engine.recalculateAll();
+    // first time: calculated in pieces while the page already answers (afterCalc draws the final values)
+    let inPieces = true;
+    if (!workbookEngineCache.has(WB_KEY)) { workbookEngineCache.set(WB_KEY, engine); engine.recalculateSoon(afterCalc(engine, workbook, true)); }
+    else if (engine.pending && !pend && !simChanges.swap && !simChanges.length) engine.whenDone(afterCalc(engine, workbook, true));
+    else inPieces = false;
+    if (inPieces) { /* the simulation, if any, is already in the cells being calculated */ }
     else if (pend && pend.full) engine.recalculateAll();
     else if (pend && pend.changes.length) engine.recalculateCells(pend.changes); // changes that arrived in the background
-    if (simChanges.swap && workbookEngineCache.has(WB_KEY)) engine.recalculateAll();
-    else if (simChanges.length && workbookEngineCache.has(WB_KEY) && !(pend && pend.full)) engine.recalculateCells(simChanges);
+    if (inPieces) { /* nothing else to calculate */ }
+    else if (simChanges.swap) engine.recalculateAll();
+    else if (simChanges.length && !(pend && pend.full)) engine.recalculateCells(simChanges);
     renderSheetTabs();
     renderSheet();
     selectCell('A1', false);
@@ -379,8 +408,42 @@
     // their "Última: ..." labels belong to those buttons: only in Reunion
     document.querySelectorAll('.update-last').forEach(el => { el.hidden = WB_KEY !== 'reunion'; });
     updateStatusMetrics();
-    window.dispatchEvent(new CustomEvent('mauri:workbook-switch', { detail: { key: WB_KEY } }));
+    showCalculating();
+    if (!engine.pending) window.dispatchEvent(new CustomEvent('mauri:workbook-switch', { detail: { key: WB_KEY } }));
   }
+
+  // ---- calculation in pieces (formulaEngine.js recalculateSoon): the page answers meanwhile, with the values
+  //   it had, and "Calculando…" in the status bar. What the user does that needs the final numbers (typing,
+  //   copying, buttons, menus) finishes it first; moving around, selecting and scrolling do not.
+  function showCalculating() {
+    const el = document.getElementById('statusFormulaInfo');
+    if (el) el.textContent = `${(workbook && workbook.workbookName) || 'Reunion 123'} • ${engine && engine.pending ? 'Calculando…' : 'Excel Engine Active'}`;
+  }
+  function afterCalc(eng, book, opened) {
+    return () => {
+      if (workbook !== book || engine !== eng) return; // another book is open now
+      if (inlineEditor) staleRows = true; else renderSheet(); // drawn when the edit ends
+      updateStatusMetrics();
+      showCalculating();
+      if (opened) window.dispatchEvent(new CustomEvent('mauri:workbook-switch', { detail: { key: WB_KEY } }));
+    };
+  }
+  function recalcSoon() {
+    engine.recalculateSoon(afterCalc(engine, workbook, false));
+    showCalculating();
+  }
+  const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+  const settleNow = () => { if (engine && engine.pending) engine.settle(); };
+  window.addEventListener('keydown', e => { if (!MOVE_KEYS.has(e.key)) settleNow(); }, true);
+  window.addEventListener('mousedown', e => {
+    if (!engine || !engine.pending) return;
+    const t = e.target.closest ? e.target : null;
+    const free = t && !t.closest('button, input, select, textarea, .cell-fill-handle') && t.closest('#spreadsheetViewport');
+    const tabs = t && e.button === 0 && t.closest('#sheetTabsList, .wb-switch');
+    if ((free && e.button === 0) || tabs) return;
+    settleNow();
+  }, true);
+  for (const type of ['dblclick', 'contextmenu', 'copy', 'cut', 'paste', 'drop', 'change']) window.addEventListener(type, settleNow, true);
   let actualizarDataPollTimer = null;
   let actualizarDataPollInFlight = false;
   const actualizarDataNoticeKey = 'reunion123_actualizar_data_notice';
@@ -400,11 +463,11 @@
     try { await (await caches.open(BOOK_CACHE)).put(bookUrl(key), response); } catch (e) { /* storage unavailable */ }
   }
   let staleView = false;
+  const streamingBooks = new Set(); // books still arriving sheet by sheet: nothing that reads other sheets runs yet
   function setStale(on) {
     staleView = on;
     document.body.classList.toggle('wb-stale', on);
-    const statusInfo = document.getElementById('statusFormulaInfo');
-    if (statusInfo) statusInfo.textContent = `${(workbook && workbook.workbookName) || 'Reunion 123'} • Excel Engine Active`; // no notice: it updates quietly
+    showCalculating(); // no notice: it updates quietly
   }
   // While the copy shown is not confirmed with the server yet ("Actualizando datos…"): values can be
   // typed (only those cells are sent, and they are put back on top of the new copy when it arrives);
@@ -510,12 +573,16 @@
     if (shown) resolveFirstSheet();
     const statusInfo = document.getElementById('statusFormulaInfo');
 
+    streamingBooks.add(key);
     const stream = streamWorkbookForKey(key, {
       meta: async (meta, totalSheets, rev) => {
         streamRev = rev || '';
         streamNames = new Set(Object.keys(meta.sheets || {}));
         if (!shown) {
           activateWorkbook(meta, key);
+          // a sheet that has not arrived yet is as closed as the one arriving: typing there would be lost, and
+          // undoing it would delete the cell's real value
+          for (const name of streamNames) progressiveSheets.add(progressiveSheetId(key, name));
           setStale(true);
           shown = true;
         } else if (workbookCache.get(key)) {
@@ -567,35 +634,27 @@
       done: async () => {
         const book = workbookCache.get(key);
         if (!book) return;
-        const before = {};
-        if (key === WB_KEY && book.sheets[activeSheet]) {
-          for (const [coord, cell] of Object.entries(book.sheets[activeSheet].cells || {})) {
-            if (cell && cell.f) before[coord] = `${cell.v}|${cell.e || ''}`;
-          }
-        }
+        streamingBooks.delete(key);
         // sheets of the browser's old copy that the server no longer has
         if (streamNames) for (const name of Object.keys(book.sheets || {})) if (!streamNames.has(name)) delete book.sheets[name];
         const readyEngine = new window.FormulaEngine(book);
-        readyEngine.recalculateAll();
         workbookEngineCache.set(key, readyEngine);
-        if (key === WB_KEY) {
+        if (key !== WB_KEY) readyEngine.recalculateSoon();
+        else {
           workbook = book;
-          engine = readyEngine;
-          const affected = [];
-          for (const [coord, cell] of Object.entries(book.sheets[activeSheet]?.cells || {})) {
-            if (cell && cell.f && before[coord] !== `${cell.v}|${cell.e || ''}`) affected.push(`${activeSheet}!${coord}`);
-          }
-          if (affected.length) refreshValues(affected);
+          engine = readyEngine; // what is typed meanwhile already goes to this one
+          readyEngine.recalculateSoon(afterCalc(readyEngine, book, true));
           staleView = false;
           document.body.classList.remove('wb-stale');
           editsWhileStale.clear();
           renderSheetTabs();
-          if (statusInfo) statusInfo.textContent = `${book.workbookName || 'Reunion 123'} • Excel Engine Active`;
+          showCalculating();
         }
         if (streamRev) { bookRevs.set(key, streamRev); storeBookSoon(key, 1500); }
         else bookRevs.delete(key);
       }
     }).catch(async error => {
+      streamingBooks.delete(key);
       if (shown) {
         for (const id of [...progressiveSheets]) if (id.startsWith(`${key}:`)) progressiveSheets.delete(id);
         setStale(false);
@@ -815,6 +874,7 @@
     if (!remoteWaitSince) remoteWaitSince = performance.now();
     remoteRenderTimer = setTimeout(() => {
       if (inlineEditor) { scheduleRemoteRender(); return; } // never interrupt someone typing
+      if (engine && engine.pending) { scheduleRemoteRender(); return; } // the book is still being calculated
       // while the user moves around, wait for a pause (at most ~3 s)
       const now = performance.now();
       if (now - lastInteraction < 400 && now - remoteWaitSince < 3000) { scheduleRemoteRender(); return; }
@@ -825,8 +885,8 @@
       const full = remoteFull;
       const redraw = remoteRedraw;
       remoteFull = remoteRedraw = false;
-      if (full) engine.recalculateAll();
-      const affected = full ? null : engine.recalculateCells(changes);
+      if (full) { recalcSoon(); renderSheetTabs(); return; } // drawn when it ends
+      const affected = engine.recalculateCells(changes);
       renderSheetTabs();
       if (redraw) renderSheet(); else refreshValues(affected);
       updateStatusMetrics();
@@ -846,21 +906,42 @@
   // once the open book is ready, the other books are downloaded quietly and in parallel, so opening
   // them does not have to wait for a full download. They are followed live from then on; one last
   // cheap check makes sure nothing was missed meanwhile.
-  let preloadStarted = false;
-  let preloadPromise = null;
+  // Only when something needs them (loadBook: a dashboard, a simulation): calculating the three books on
+  // every visit kept the page busy for seconds. Opening the page just leaves the files of the others in this
+  // browser (keepOthersAtHand), so switching to one doesn't wait for the download.
+  let keptAtHand = false;
   function preloadOtherBooks() {
-    if (preloadPromise) return preloadPromise;
-    if (preloadStarted) return Promise.resolve();
-    preloadStarted = true;
+    if (keptAtHand) return;
+    keptAtHand = true;
+    setTimeout(() => whenIdle(async () => {
+      for (const key of VALID_WB_KEYS) {
+        if (key === WB_KEY || workbookCache.has(key) || workbookLoading.has(key)) continue;
+        try {
+          const saved = await cachedBook(key);
+          if (saved && saved.headers.get('X-Book-Rev') && copyFresh(saved)) continue; // opened with only what changed
+          const res = await fetch(bookUrl(key), { cache: 'no-store' });
+          if (res.ok) await storeBook(key, res);
+        } catch (e) { /* downloaded when opened */ }
+      }
+    }), 3000);
+  }
+  // another book in memory, calculated and followed live from then on (null when it can't be loaded)
+  async function loadBook(key) {
+    if (!VALID_WB_KEYS.includes(key)) return null;
+    if (key !== WB_KEY && !workbookCache.has(key)) await followBooks([key]);
+    const eng = key === WB_KEY ? engine : workbookEngineCache.get(key);
+    while (eng && eng.pending) await new Promise(resolve => setTimeout(resolve, 20));
+    return key === WB_KEY ? workbook : workbookCache.get(key) || null;
+  }
+  function followBooks(keys) {
     const start = async () => {
-      const keys = VALID_WB_KEYS.filter(key => key !== WB_KEY && !workbookCache.has(key));
       await Promise.all(keys.map(async key => {
         try { await prefetchWorkbook(key); } catch (e) { /* opened normally later */ }
       }));
       connectLive(); // now following them too
       // changes between their download and the new connection: a cheap "changed?" (ETag) before
       // trusting them; anything arriving meanwhile also sends them to be checked when opened
-      const preloaded = VALID_WB_KEYS.filter(k => k !== WB_KEY && workbookCache.has(k) && !trackedBooks.has(k));
+      const preloaded = keys.filter(k => k !== WB_KEY && workbookCache.has(k) && !trackedBooks.has(k));
       preloaded.forEach(k => checkingBooks.add(k));
       for (let i = 0; i < 50 && !(liveSource && liveSource.readyState === 1); i++) await new Promise(r => setTimeout(r, 200));
       await Promise.all(preloaded.map(async k => {
@@ -873,14 +954,7 @@
         checkingBooks.delete(k);
       }));
     };
-    // Let the current book paint first, then start the other downloads immediately. The old 3-second
-    // delay made a quick switch wait for the entire next workbook over the public connection.
-    preloadPromise = new Promise(resolve => {
-      const run = () => start().finally(resolve);
-      if (typeof queueMicrotask === 'function') queueMicrotask(run);
-      else setTimeout(run, 0);
-    });
-    return preloadPromise;
+    return start();
   }
 
   async function reloadFromServer() {
@@ -1116,7 +1190,7 @@
     }
     if (!workbook.sheets[activeSheet] || workbook.sheets[activeSheet].hidden) activeSheet = visibleSheets()[0];
     engine = new window.FormulaEngine(workbook);
-    engine.recalculateAll();
+    recalcSoon();
     renderSheetTabs();
     renderSheet();
     selectCell(selectedCoord, false);
@@ -1144,7 +1218,7 @@
     }
     if (!workbook.sheets[activeSheet] || workbook.sheets[activeSheet].hidden) activeSheet = visibleSheets()[0];
     engine = new window.FormulaEngine(workbook);
-    engine.recalculateAll();
+    recalcSoon();
     renderSheetTabs();
     renderSheet();
     selectCell(selectedCoord, false);
@@ -1193,6 +1267,7 @@
   let saveTimeout = null;
   let saving = Promise.resolve();
   function queueWorkbookSave() {
+    if (engine && engine.pending) { saveTimeout = setTimeout(queueWorkbookSave, 100); return; } // the final values are saved
     saveTimeout = null;
     // simulación en esta PC (sim.js): nada se guarda; lo capturado mientras tanto también es simulado
     if (window.MauriSim && window.MauriSim.active()) { dirtySheets.clear(); touchedCells.clear(); return; }
@@ -1276,7 +1351,7 @@
 
   async function flushPendingSave() {
     clearTimeout(saveTimeout);
-    if (saveTimeout !== null) queueWorkbookSave();
+    if (saveTimeout !== null) { settleNow(); queueWorkbookSave(); }
     await saving;
   }
 
@@ -1492,7 +1567,7 @@
         <input type="password" autocomplete="off" style="width:100%;box-sizing:border-box;padding:7px 8px;border:1px solid #bbb;border-radius:4px;font-size:14px">
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
           <button type="button" data-cancel style="padding:6px 14px;border:1px solid #bbb;background:#f4f4f4;border-radius:4px;cursor:pointer">Cancelar</button>
-          <button type="submit" style="padding:6px 14px;border:0;background:#217346;color:#fff;border-radius:4px;cursor:pointer">Ejecutar</button>
+          <button type="submit" style="padding:6px 14px;border:0;background:#074c73;color:#fff;border-radius:4px;cursor:pointer">Ejecutar</button>
         </div></form>`;
       const form = back.querySelector('form');
       const input = back.querySelector('input');
@@ -2043,7 +2118,7 @@
       closeFilterMenu();
       recomputeFilterHidden(sheet);
       rememberFilters(WB_KEY, activeSheet, sheet); // this computer only
-      engine.recalculateAll(); // SUBTOTAL / AGGREGATE skip the rows the filter hides
+      recalcSoon(); // SUBTOTAL / AGGREGATE skip the rows the filter hides
       renderSheet();
       updateStatusMetrics();
       saveWorkbookState();
@@ -3964,7 +4039,7 @@
         }
       }
     }
-    engine.recalculateAll();
+    recalcSoon();
     renderSheet();
     selectCell(`A${insertRow}`, false, false); // keep the view where it is
     saveWorkbookState();
@@ -4005,7 +4080,7 @@
       }
     }
 
-    engine.recalculateAll();
+    recalcSoon();
     renderSheet();
     selectCell(`A${minRow}`, false, false);
     saveWorkbookState();
@@ -4273,7 +4348,7 @@
     markSheetDirty(trimmed);
     // "P Cosecha YYWW": title and week columns follow the new name (weeks.js)
     if (window.MauriWeeks) window.MauriWeeks.onSheetRenamed(oldName, trimmed);
-    engine.recalculateAll();
+    recalcSoon();
     renderSheetTabs();
     renderSheet();
     updateStatusMetrics();
@@ -4306,7 +4381,7 @@
       activeSheet = vis[Math.min(Math.max(0, idx), vis.length - 1)] || vis[0];
     }
 
-    engine.recalculateAll();
+    recalcSoon();
     renderSheetTabs();
     renderSheet();
     selectCell('A1', false);
@@ -5567,12 +5642,21 @@
     getSelectionBounds: () => getSelectionBounds(),
     selectCoord: coord => selectCell(coord, false),
     getActiveSheet: () => activeSheet,
-    getEngine: () => engine,
+    getEngine: () => { settleNow(); return engine; }, // always with the final values
+    // still calculating or being updated: what only draws or refreshes by itself waits for it
+    busy: () => !engine || !!engine.pending || staleView || streamingBooks.has(WB_KEY),
+    loadBook: key => loadBook(key),
+    editing: () => !!inlineEditor,
+    recalcSoon: () => { recalcSoon(); const eng = engine; return new Promise(resolve => eng.whenDone(resolve)); },
     pushUndo: names => pushUndoState(names),
     markDirty: name => markSheetDirty(name),
     save: () => saveWorkbookState(),
     // a book already loaded in this page (null when it isn't): reqbadges.js reads Reunion from here
-    getCachedWorkbook: key => workbookCache.get(key) || null,
+    getCachedWorkbook: key => {
+      const eng = workbookEngineCache.get(key);
+      if (eng && eng.pending) eng.settle();
+      return workbookCache.get(key) || null;
+    },
     recalcAndRender: () => {
       engine.recalculateAll();
       renderSheetTabs();
@@ -5630,19 +5714,20 @@
     fab.className = 'agente-fab no-print';
     fab.type = 'button';
     fab.title = 'Pregúntale al asistente';
-    // the little person with the Pacifica Farms shirt (assets/): only the face where it is small
-    const cara = size => `<img class="agente-cara" src="assets/asistente-cara.svg" width="${size}" height="${size}" alt="" draggable="false">`;
-    fab.innerHTML = cara(54);
+    // flower inspired by the Pacifica Farms logo (assets/asistente-flor.svg)
+    const flor = size => `<img src="assets/asistente-flor.svg" width="${size}" height="${size}" alt="" draggable="false">`;
+    fab.setAttribute('aria-label', 'Asistente');
+    fab.innerHTML = flor(40);
     const panel = document.createElement('div');
     panel.className = 'agente-panel no-print';
     panel.hidden = true;
     panel.innerHTML = `
-      <div class="agente-head"><span class="agente-nombre">${cara(30)}Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Nueva conversación">Nueva</button><button type="button" data-close title="Cerrar">✕</button></span></div>
+      <div class="agente-head"><span class="agente-nombre">${flor(34)}Asistente</span><span class="agente-head-btns"><button type="button" data-new title="Empezar una plática nueva">Nueva plática</button><button type="button" data-close title="Cerrar" aria-label="Cerrar">✕</button></span></div>
       <div class="agente-tabs"><button type="button" data-tab="chat" class="active">Chat</button><button type="button" data-tab="convs">Conversaciones</button><button type="button" data-tab="dash">Dashboards</button></div>
       <div class="agente-msgs"></div>
       <div class="agente-list" hidden></div>
       <form class="agente-form">
-        <div class="agente-row"><textarea rows="2" placeholder="Pregunta, pide una simulación o un dashboard…"></textarea><button type="submit">Enviar</button></div>
+        <div class="agente-row"><textarea rows="1" aria-label="Tu pregunta" placeholder="Escribe tu pregunta…"></textarea><button type="submit">Enviar</button></div>
       </form>`;
     document.body.appendChild(fab);
     document.body.appendChild(panel);
@@ -5650,6 +5735,33 @@
     const listEl = panel.querySelector('.agente-list');
     const form = panel.querySelector('form');
     const input = panel.querySelector('textarea');
+
+    // columns where every answer cell is a number (or empty) go to the right, with their heading
+    function alignNumbers(html) {
+      const box = document.createElement('div');
+      box.innerHTML = html;
+      const rows = [...box.querySelectorAll('tr')];
+      const isNum = s => /^[-+(]?\s*\$?\s*[-+]?\d[\d,.]*\s*%?\)?$/.test(s);
+      const n = rows[0].children.length;
+      for (let c = 0; c < n; c++) {
+        const vals = rows.slice(1).map(r => (r.children[c] ? r.children[c].textContent.trim() : ''));
+        if (vals.some(isNum) && vals.every(v => !v || v === '—' || isNum(v))) rows.forEach(r => r.children[c] && r.children[c].classList.add('num'));
+      }
+      return `<div class="agente-tabla">${box.innerHTML}</div>`;
+    }
+    // ready-made questions of the welcome: a click writes it in the box, the person decides whether to send it
+    const EJEMPLOS = [
+      ['¿Qué flores me faltan esta semana?', 'Requerimiento'],
+      ['¿Cuánto inventario hay de ASTER?', 'Inventario'],
+      ['Simula 1,000 de MATRICARIA el sábado', 'Simulación: no cambia los datos reales'],
+      ['Hazme un dashboard de faltantes por semana', 'Dashboard']
+    ];
+    msgs.addEventListener('click', e => {
+      const b = e.target.closest('.agente-ej');
+      if (!b) return;
+      input.value = EJEMPLOS[Number(b.dataset.i)][0];
+      input.focus();
+    });
 
     function md(text) {
       const lines = escapeHtml(String(text || '')).split('\n');
@@ -5663,7 +5775,7 @@
           let html = '<table><tr>' + cells(line).map(c => `<th>${c}</th>`).join('') + '</tr>';
           i += 2;
           while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { html += '<tr>' + cells(lines[i]).map(c => `<td>${c}</td>`).join('') + '</tr>'; i++; }
-          out.push(html + '</table>');
+          out.push(alignNumbers(html + '</table>'));
           continue;
         }
         if (/^\s*[-*] /.test(line)) {
@@ -5732,9 +5844,8 @@
       listEl.hidden = tab === 'chat';
       if (tab === 'convs') return renderConvs();
       if (tab === 'dash') return renderDashes();
-      msgs.innerHTML = history.length ? '' : '<div class="agente-hola"><img src="assets/asistente.svg" width="270" height="274" alt="" draggable="false"><div class="agente-hola-t"><b>¡Hola! Soy tu asistente.</b><br>Pregúntame por inventario, pedidos, requerimiento o presupuesto, pídeme una <b>simulación</b> (“simula 1,000 de MATRICARIA el sábado”) o un <b>dashboard</b> (“créame un dashboard de faltantes por semana”).</div></div>';
-      // an answer goes with the face at its left
-      const addBot = div => { const fila = document.createElement('div'); fila.className = 'agente-fila'; fila.innerHTML = cara(28); fila.appendChild(div); msgs.appendChild(fila); };
+      msgs.innerHTML = history.length ? '' : `<div class="agente-hola"><div class="agente-hola-t">¿Qué quieres revisar hoy?</div><p>Escribe tu pregunta o empieza con una de estas.</p>${EJEMPLOS.map((x, i) => `<button type="button" class="agente-ej" data-i="${i}">${escapeHtml(x[0])}<span>${escapeHtml(x[1])}</span></button>`).join('')}</div>`;
+      const addBot = div => { const fila = document.createElement('div'); fila.className = 'agente-fila'; fila.appendChild(div); msgs.appendChild(fila); };
       for (const m of history) {
         const div = document.createElement('div');
         div.className = 'agente-msg ' + (m.role === 'user' ? 'agente-user' : m.error ? 'agente-bot agente-error' : 'agente-bot');
@@ -5751,12 +5862,12 @@
     }
     function renderConvs() {
       const arr = loadConvs();
-      listEl.innerHTML = arr.length ? arr.map(c => `<div class="agente-item${c.id === convId ? ' current' : ''}" data-id="${c.id}"><div class="agente-item-main" data-open><div class="agente-item-t">${escapeHtml(c.titulo)}</div><div class="agente-item-d">${fecha(c.fecha)} · ${c.history.length} mensajes</div></div><button type="button" data-del title="Borrar">🗑</button></div>`).join('')
+      listEl.innerHTML = arr.length ? arr.map(c => `<div class="agente-item${c.id === convId ? ' current' : ''}" data-id="${c.id}"><div class="agente-item-main" data-open><div class="agente-item-t">${escapeHtml(c.titulo)}</div><div class="agente-item-d">${fecha(c.fecha)} · ${c.history.length} mensajes</div></div><button type="button" data-del title="Borrar">Borrar</button></div>`).join('')
         : '<div class="agente-empty">Aún no hay conversaciones guardadas en esta PC.</div>';
     }
     function renderDashes() {
       const arr = window.MauriDash ? window.MauriDash.list() : [];
-      listEl.innerHTML = arr.length ? arr.map(d => `<div class="agente-item" data-id="${d.id}"><div class="agente-item-main" data-open><div class="agente-item-t">${escapeHtml(d.titulo)}</div><div class="agente-item-d">${fecha(d.actualizado || d.creado)} · ${(d.spec.widgets || []).length} widgets</div></div><button type="button" data-ren title="Cambiar nombre">✎</button><button type="button" data-del title="Borrar">🗑</button></div>`).join('')
+      listEl.innerHTML = arr.length ? arr.map(d => `<div class="agente-item" data-id="${d.id}"><div class="agente-item-main" data-open><div class="agente-item-t">${escapeHtml(d.titulo)}</div><div class="agente-item-d">${fecha(d.actualizado || d.creado)} · ${(d.spec.widgets || []).length} widgets</div></div><button type="button" data-ren title="Cambiar nombre">Renombrar</button><button type="button" data-del title="Borrar">Borrar</button></div>`).join('')
         : '<div class="agente-empty">Aún no hay dashboards en esta PC. Pídele uno al asistente en el Chat.</div>';
     }
     listEl.addEventListener('click', e => {
@@ -5872,6 +5983,8 @@
         const data = await response.json().catch(() => ({}));
         if (!response.ok || data.error || !data.text) history.push({ role: 'assistant', text: data.error || 'No se pudo contestar.', error: true });
         else {
+          // a simulation shows its before / after with the book it changes, even when another one is open
+          await Promise.all([...new Set((data.acciones || []).filter(a => a.tipo === 'simular' && a.wb).map(a => a.wb))].map(k => loadBook(k).catch(() => null)));
           const extra = applyAgenteAcciones(data.acciones || []);
           history.push({ role: 'assistant', text: extra ? `${data.text}\n\n${extra}` : data.text });
         }

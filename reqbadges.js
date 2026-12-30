@@ -44,7 +44,7 @@
       book = await res.json();
       if (!book.sheets || !book.sheets.Reunion) return;
       const engine = new window.FormulaEngine(book);
-      engine.recalculateAll();
+      await new Promise(resolve => engine.recalculateSoon(resolve)); // in pieces: the page keeps answering
       value = (sheetName, coord) => engine.getCellValue(sheetName, coord);
     }
     const sheet = book.sheets.Reunion;

@@ -64,7 +64,13 @@
     const sheet = wb().sheets[sheetName];
     if (!sheet) return null;
     let lastC = 0, lastR = 1;
-    for (const [coord, cell] of Object.entries(sheet.cells)) {
+    for (const coord in sheet.cells) {
+      // only row 1 and column A decide the range: the other cells (hundreds of thousands) are skipped at once
+      const second = coord.charCodeAt(1);
+      const inColA = coord.charCodeAt(0) === 65 && second >= 48 && second <= 57;
+      const inRow1 = coord.charCodeAt(coord.length - 1) === 49 && coord.charCodeAt(coord.length - 2) > 57;
+      if (!inColA && !inRow1) continue;
+      const cell = sheet.cells[coord];
       const pc = parseCoord(coord);
       if (!pc) continue;
       if (pc.row === 1 && cell.v !== undefined && cell.v !== '') lastC = Math.max(lastC, pc.col);
@@ -139,7 +145,7 @@
       if (!sheet || !sheet.cells) continue;
       const cells = new Map();
       for (const [coord, cell] of Object.entries(sheet.cells)) cells.set(coord, JSON.stringify(cell));
-      snap.set(name, { sheet, cellsObj: sheet.cells, cells });
+      snap.set(name, { sheet, cellsObj: sheet.cells, cells, def: defOf(name) });
     }
     return snap;
   }
@@ -156,13 +162,21 @@
       App().render();
     } finally { ownRecalc = false; }
   }
+  // the same cell written in another order (server / page) is not a change
+  const sorted = x => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sorted(x[k])])) : x);
+  const stable = text => JSON.stringify(sorted(JSON.parse(text)));
+  // what else a pivot sheet saves: its tables' definition and the sheet's own properties
+  const defOf = name => stable(JSON.stringify([pivots().filter(p => p.sheet === name), { ...wb().sheets[name], cells: 0 }]));
+  // a table seen with this computer's own view always goes through the usual save
+  const redefined = (snap, name) => pivots().some(p => p.sheet === name && (personalOf(p) || corteOf(p) === 'diario')) || !snap.has(name) || snap.get(name).def !== defOf(name);
   function changedSince(snap) {
     const changes = [];
     for (const [name, before] of snap) {
       const sheet = wb().sheets[name];
       if (sheet !== before.sheet || !sheet.cells || sheet.cells !== before.cellsObj) return null;
       for (const [coord, cell] of Object.entries(sheet.cells)) {
-        if (before.cells.get(coord) !== JSON.stringify(cell)) changes.push([name, coord]);
+        const was = before.cells.get(coord), now = JSON.stringify(cell);
+        if (was !== now && (was === undefined || stable(was) !== stable(now))) changes.push([name, coord]);
       }
       for (const coord of before.cells.keys()) if (!(coord in sheet.cells)) changes.push([name, coord]);
       if (changes.length > 20000) return null;
@@ -207,11 +221,15 @@
       fields.push(v === '' || v === null || v === undefined ? `Columna${c - g.c1 + 1}` : String(v));
     }
     const records = [];
+    const cells = wb().sheets[p.source.sheet].cells || {};
+    const colNames = fields.map((f, i) => indexToCol(g.c1 + i));
     for (let r = g.r1 + 1; r <= g.r2; r++) {
       const rec = {};
       let any = false;
       fields.forEach((f, i) => {
-        let v = engine.getCellValue(p.source.sheet, `${indexToCol(g.c1 + i)}${r}`);
+        const cell = cells[colNames[i] + r];
+        // only formulas need the engine
+        let v = !cell ? null : cell.f ? engine.getCellValue(p.source.sheet, colNames[i] + r) : cell.v;
         if (v === '' || v === undefined) v = null;
         if (v !== null) any = true;
         rec[f] = v;
@@ -228,13 +246,14 @@
 
   const itemKey = v => (v === null || v === undefined || v === '' ? '\u0000blank' : typeof v === 'number' ? `n:${v}` : `s:${String(v).toLowerCase()}`);
   const itemLabel = v => (v === null || v === undefined || v === '' ? T.blank : v);
+  const COLLATOR = new Intl.Collator('es', { sensitivity: 'base', numeric: true }); // built once: localeCompare made one per comparison
   function compareItems(a, b) {
     const ka = a === null || a === undefined || a === '', kb = b === null || b === undefined || b === '';
     if (ka || kb) return ka === kb ? 0 : ka ? 1 : -1;
     if (typeof a === 'number' && typeof b === 'number') return a - b;
     if (typeof a === 'number') return -1;
     if (typeof b === 'number') return 1;
-    return String(a).localeCompare(String(b), 'es', { sensitivity: 'base', numeric: true });
+    return COLLATOR.compare(String(a), String(b));
   }
 
   function aggregate(agg, values) {
@@ -360,32 +379,32 @@
     return day < today && today - day < 7 && planWeek(day) === planWeek(today);
   }
 
-  function passesFilters(p, rec, cut) {
+  function passesFilters(p, rec, cut) { return recordFilter(p, cut)(rec); }
+  // the same for many records: what the pivot keeps / hides is prepared once
+  function recordFilter(p, cut) {
+    const setOf = list => new Set(list.map(itemKey));
+    const include = Object.entries(p.include || {}).map(([field, rule]) => ({ field, values: rule.values ? setOf(rule.values) : null, prefix: rule.prefix ? String(rule.prefix).toUpperCase() : null }));
+    const cw = p.weekFrom ? currentWeek(p) : 0;
+    const hidden = Object.entries(p.hidden || {}).filter(([, list]) => list && list.length).map(([field, list]) => [field, setOf(list)]);
+    const chosen = (p.filters || []).filter(f => f.selected).map(f => [f.field, setOf(f.selected)]);
+    return rec => {
     if (cut && cutByDay(rec)) return false;
     // keep only some items of a field: { field: { values: [...] } } or { field: { prefix: 'GALLERIA' } }
-    for (const [field, rule] of Object.entries(p.include || {})) {
+    for (const { field, values, prefix } of include) {
       if (!(field in rec)) continue;
       const v = rec[field];
-      if (rule.values && !rule.values.some(x => itemKey(x) === itemKey(v))) return false;
-      if (rule.prefix && !String(v ?? '').trim().toUpperCase().startsWith(String(rule.prefix).toUpperCase())) return false;
+      if (values && !values.has(itemKey(v))) return false;
+      if (prefix && !String(v ?? '').trim().toUpperCase().startsWith(prefix)) return false;
     }
     if (p.weekFrom && p.weekFrom.field in rec) {
       // only the current week and the next ones (small numbers right after week 52/53 belong to next year)
       const w = Number(rec[p.weekFrom.field]);
-      const cw = currentWeek(p);
       if (Number.isFinite(w) && w < cw && cw - w < 26) return false;
     }
-    for (const [field, list] of Object.entries(p.hidden || {})) {
-      if (!list || !list.length || !(field in rec)) continue;
-      const k = itemKey(rec[field]);
-      if (list.some(h => itemKey(h) === k)) return false;
-    }
-    for (const f of p.filters || []) {
-      if (!f.selected || !(f.field in rec)) continue;
-      const k = itemKey(rec[f.field]);
-      if (!f.selected.some(s => itemKey(s) === k)) return false;
-    }
+    for (const [field, set] of hidden) if (field in rec && set.has(itemKey(rec[field]))) return false;
+    for (const [field, set] of chosen) if (field in rec && !set.has(itemKey(rec[field]))) return false;
     return true;
+    };
   }
 
   // order of a field's items: explicit sort, else Excel's stored item order (new items at the end), else ascending
@@ -510,7 +529,7 @@
   }
   function computeGrid(p, cut) {
     const { fields, records } = readSource(p);
-    const data = reunionRecords(p, records.filter(r => passesFilters(p, r, cut)));
+    const data = reunionRecords(p, records.filter(recordFilter(p, cut)));
     const rowFields = (p.rows || []).filter(f => f !== VALUES && fields.includes(f));
     const colFields = (p.cols || []).filter(f => f !== VALUES && fields.includes(f));
     const values = (p.values || []).filter(v => fields.includes(v.field));
@@ -627,9 +646,29 @@
 
     // ---- body rows
     let rr = tableTop + headerRows;
+    // the records of a row split by column once, instead of going through all of them again for each column
+    const splits = new WeakMap(); // records -> [Map(path -> records) for 1 column field, for 2...]
+    const inColumn = (records, path) => {
+      if (!path.length) return records;
+      let levels = splits.get(records);
+      if (!levels) splits.set(records, levels = []);
+      let split = levels[path.length];
+      if (!split) {
+        split = levels[path.length] = new Map();
+        for (const rec of records) {
+          let k = '';
+          for (let i = 0; i < path.length; i++) k += itemKey(rec[colFields[i]]) + '\u0001';
+          const list = split.get(k);
+          if (list) list.push(rec); else split.set(k, [rec]);
+        }
+      }
+      let k = '';
+      for (const x of path) k += itemKey(x) + '\u0001';
+      return split.get(k) || [];
+    };
     const cellValue = (records, col, v = col.value) => {
       if (!v) return null;
-      const subset = col.grand || !colFields.length ? records : records.filter(rec => col.leaf.path.every((x, i) => itemKey(rec[colFields[i]]) === itemKey(x)));
+      const subset = col.grand || !colFields.length ? records : inColumn(records, col.leaf.path);
       return aggregate(v.agg, subset.map(rec => rec[v.field] ?? null));
     };
     // style of a day's 6 columns (Reunion view): Req light orange, Fal bold, the rest grey italics
@@ -641,7 +680,7 @@
         if (!col.group) { put(rr, lab + i, cellValue(records, col), style); return; }
         // rows without their own balance (customers, orders, CORTE and its colour): what they ask for in Req,
         // and what was cut / bought in Cor / Comp (only to inform: no Inv / Fal)
-        const subset = records.filter(rec => col.leaf.path.every((x, j) => itemKey(rec[colFields[j]]) === itemKey(x)));
+        const subset = inColumn(records, col.leaf.path);
         let req = 0, cor = 0, comp = 0;
         for (const rec of subset) {
           if (isReq(rec)) req += Number(rec['Total de tallos 2']) || 0;
@@ -666,7 +705,7 @@
       const covered = new Set();
       let prev = null;
       for (const wk of colTree.list) {
-        const total = aggregate(v.agg, records.filter(rec => itemKey(rec[colFields[0]]) === itemKey(wk.value)).map(rec => rec[v.field] ?? null));
+        const total = aggregate(v.agg, inColumn(records, [wk.value]).map(rec => rec[v.field] ?? null));
         const n = weekNum(wk.value);
         if (typeof total === 'number' && total < 0 && prev && consecutive(prev.n, n) && prev.total > 0 && prev.total + total >= 0) covered.add(itemKey(wk.value));
         prev = { n, total: typeof total === 'number' ? total : 0 };
@@ -1947,38 +1986,86 @@
   function refreshAll(sourceSheet) {
     dropSourceCache(); // the caller changed the source
     let n = 0;
+    const snap = snapCells(pivots().filter(p => !sourceSheet || p.source.sheet === sourceSheet).map(p => p.sheet));
     for (const p of pivots()) {
       if (sourceSheet && p.source.sheet !== sourceSheet) continue;
       if (!wb().sheets[p.sheet]) continue;
       try { renderPivot(p); App().markDirty(p.sheet); n++; } catch (err) { console.error('Tabla dinámica', p.name, err); }
     }
-    if (n) { recalcOwn(); App().save(); }
+    if (n) { recalcOwn(snap); App().save(); }
     return n;
+  }
+  // the same without stopping the page (when the book is opened, or its source arrives by itself): one sheet
+  // at a time, first the one on screen
+  let soonTurn = 0;
+  async function refreshSoon(sourceSheet) {
+    const turn = ++soonTurn;
+    const book = wb();
+    const still = () => turn === soonTurn && wb() === book;
+    const ready = async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      while (still() && (App().busy() || App().editing())) await new Promise(resolve => setTimeout(resolve, 60));
+      return still();
+    };
+    if (!(await ready())) return;
+    dropSourceCache();
+    const names = [...new Set(pivots().filter(p => !sourceSheet || p.source.sheet === sourceSheet).map(p => p.sheet))];
+    names.sort((a, b) => (b === App().getActiveSheet()) - (a === App().getActiveSheet()));
+    for (const name of names) {
+      if (!(await ready())) return;
+      if (!wb().sheets[name]) continue;
+      const snap = snapCells([name]);
+      for (const p of pivots()) {
+        if (p.sheet !== name || (sourceSheet && p.source.sheet !== sourceSheet)) continue;
+        try { renderPivot(p); } catch (err) { console.error('Tabla dinámica', p.name, err); }
+      }
+      const changes = changedSince(snap);
+      if (!changes || changes.length || redefined(snap, name)) App().markDirty(name);
+      if (changes && !changes.length) continue;
+      if (name === App().getActiveSheet() || !changes) recalcOwn(changes ? snap : undefined);
+      else { ownRecalc = true; try { App().getEngine().recalculateCells(changes); } finally { ownRecalc = false; } }
+    }
+    if (still()) App().save();
   }
 
   // pivots whose source the server keeps (liveSource): drawn when the book is opened (the source may have
   // changed while nobody had it open, or the server just created the sheet)
+  let liveWaiting = false;
   function refreshLive() {
+    if (App().busy() || App().editing()) { // once, when the book is ready
+      if (liveWaiting) return;
+      liveWaiting = true;
+      setTimeout(() => { liveWaiting = false; refreshLive(); }, 60);
+      return;
+    }
+    liveBook = wb();
     const snap = snapCells(pivots().map(p => p.sheet));
+    const drawn = new Set();
     let n = 0;
     for (const p of pivots()) {
       if (!p.liveSource || !wb().sheets[p.sheet] || !wb().sheets[p.source.sheet]) continue;
-      try { renderPivot(p); App().markDirty(p.sheet); n++; } catch (err) { console.error('Tabla dinámica', p.name, err); }
+      try { renderPivot(p); drawn.add(p.sheet); } catch (err) { console.error('Tabla dinámica', p.name, err); }
+    }
+    if (drawn.size) { // saved only when something really changed
+      const changes = changedSince(snap);
+      for (const name of drawn) if (!changes || changes.some(c => c[0] === name) || redefined(snap, name)) { App().markDirty(name); n++; }
     }
     // this computer's own view (its filters / +/- / Corte Diario) over the shared output; nothing is saved
     let own = 0;
     for (const p of pivots()) {
       if (p.liveSource || !wb().sheets[p.sheet] || !wb().sheets[(p.source || {}).sheet]) continue;
       if (!personalOf(p) && corteOf(p) !== 'diario') continue;
+      if (App().getWorkbookKey() === 'rvp' && p.source.sheet === 'Append') continue; // rvpsync.js draws them (refreshSoon)
       try { renderPivot(p); own++; } catch (err) { console.error('Tabla dinámica', p.name, err); }
     }
     if (n) { recalcOwn(snap); App().save(); }
     else if (own) recalcOwn(snap);
   }
+  var liveBook = null; // the book refreshLive last drew
   (function refreshLiveOnLoad() {
     const app = App();
-    if (!app || !app.getWorkbook || !app.getWorkbook() || !app.getEngine()) { setTimeout(refreshLiveOnLoad, 500); return; }
-    refreshLive();
+    if (!app || !app.getWorkbook || !app.getWorkbook() || app.busy()) { setTimeout(refreshLiveOnLoad, 500); return; }
+    if (liveBook !== wb()) refreshLive(); // not already drawn by mauri:workbook-switch
   })();
   window.addEventListener('mauri:workbook-switch', () => setTimeout(refreshLive, 0));
 
@@ -1994,7 +2081,7 @@
       : txt(rec.Distribuidor).toUpperCase() === 'COMPRA' ? 'comp' : 'cor');
     // an opened day's cell (Probando): its product, its day and what that column counts
     const want = { inv: 'inv', invraw: 'inv', cor: 'cor', bot: 'cor', comp: 'comp', req: 'req' }[info.measure];
-    const recs = reunionRecords(view, records.filter(rec => passesFilters(view, rec, st.cut))).filter(rec =>
+    const recs = reunionRecords(view, records.filter(recordFilter(view, st.cut))).filter(rec =>
       itemKey(rec[rowField]) === itemKey(info.flor) && itemKey(rec[colField]) === itemKey(info.week)
       && (info.product === undefined || itemKey(rec[(view.rows || [])[1]]) === itemKey(info.product))
       && (info.day === undefined || itemKey(rec[(view.cols || [])[1]]) === itemKey(info.day))
@@ -2181,7 +2268,7 @@
     const mine = mineOf(p);
     const cut = corteOf(p) === 'diario';
     const { fields, records } = readSource(mine);
-    const passed = records.filter(r => passesFilters(mine, r, cut));
+    const passed = records.filter(recordFilter(mine, cut));
     const data = reunionRecords(mine, passed);
     const label = v => String(itemLabel(v)).trim();
     const distinct = (recs, f) => [...new Map(recs.map(r => [itemKey(r[f]), label(r[f])])).values()];
@@ -2232,5 +2319,5 @@
     };
   }
 
-  window.MauriPivot = { forAssistant, quiet, renderSheetsQuiet, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
+  window.MauriPivot = { refreshSoon, forAssistant, quiet, renderSheetsQuiet, resetView, onSelectionChange, onSheetRenamed, onSheetDeleted, renderPivot, computeGrid, pivotAt, openCreateDialog, cellExtra, refreshAll, sharedCellsFor, onRemoteCells };
 })();

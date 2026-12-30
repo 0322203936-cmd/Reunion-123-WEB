@@ -444,7 +444,7 @@
   }
   function repaintGrid() {
     const app = App();
-    if (app && app.getWorkbook() && app.getEngine()) app.render(); // colors only
+    if (app && app.getWorkbook()) app.render(); // colors only
   }
 
   let stateLoaded = false;
@@ -453,7 +453,7 @@
     assignedKeys = null;
     const wait = setInterval(() => {
       const app = App();
-      if (!app || !app.getWorkbook() || !app.getEngine()) return;
+      if (!app || !app.getWorkbook() || app.busy()) return;
       clearInterval(wait);
       repaintGrid();
     }, 300);

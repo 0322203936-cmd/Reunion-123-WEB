@@ -593,7 +593,7 @@ Lo que sabes de los libros (confírmalo con listar_hojas si dudas):
 - Las semanas de producción van de sábado a viernes (numeración del Plan de cosecha).
 - PRESUPUESTO viene del Excel de presupuesto (hoja PPTO) y solo aparece en semanas donde la flor no tiene CORTE ni COMPRA. Por ahora no se usa (ver arriba).
 
-Para totales sencillos usa "sumar"; para cruces y análisis, "calcular" (no leas miles de filas con leer_rango). Usa tablas en Markdown cuando ayuden.`;
+Para totales sencillos usa "sumar"; para cruces y análisis, "calcular" (no leas miles de filas con leer_rango). TABLAS: si la respuesta trae dos o más renglones de datos (flores, colores, semanas, días, distribuidores, órdenes, antes y después), dalos SIEMPRE en una tabla Markdown con encabezados, nunca en lista ni en párrafo. Primero una frase con la conclusión y luego la tabla. Un solo dato va en una frase, sin tabla.`;
 
 function makeClient() {
   const key = String(process.env.ANTHROPIC_API_KEY || '').trim();

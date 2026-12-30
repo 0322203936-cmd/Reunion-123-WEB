@@ -39,7 +39,7 @@
 
   function applyNow() {
     const app = App();
-    if (!app || !app.getWorkbook() || !app.getEngine()) return false;
+    if (!app || !app.getWorkbook() || app.busy()) return false;
     quiet = true;
     try { app.recalcCellsAndRender(); } finally { quiet = false; } // the feed hook adds the Cor it changes
     return true;
@@ -143,7 +143,7 @@
       <div class="cm-row cm-hist">Historial: ${chain}</div>`;
   }
   function refreshPanel() { if (panelKey) renderPanel(); }
-  function rerender() { const app = App(); if (app && app.getEngine()) app.render(); } // marks only
+  function rerender() { const app = App(); if (app && app.getWorkbook() && !app.editing()) app.render(); } // marks only
   function onSelect(sheetName, coord) {
     const app = App();
     const sheet = app && app.getWorkbook() && app.getWorkbook().sheets[sheetName];

@@ -12,7 +12,15 @@ function colToIndex(colStr) {
   return idx;
 }
 
+const COL_NAMES = []; // column names already built (asked millions of times per recalculation)
 function indexToCol(idx) {
+  const known = COL_NAMES[idx];
+  if (known) return known;
+  const s = buildColName(idx);
+  if (idx > 0 && idx < 20000) COL_NAMES[idx] = s;
+  return s;
+}
+function buildColName(idx) {
   let s = '';
   let n = idx;
   while (n > 0) {
@@ -24,6 +32,24 @@ function indexToCol(idx) {
 }
 
 function parseCoord(coordStr) {
+  if (typeof coordStr === 'string') { // plain "AB12" (nearly always): read without regular expressions
+    const n = coordStr.length;
+    let i = 0, col = 0, row = 0;
+    for (; i < n && i < 3; i++) {
+      const ch = coordStr.charCodeAt(i);
+      if (ch < 65 || ch > 90) break;
+      col = col * 26 + ch - 64;
+    }
+    const k = i;
+    if (k && k < n && coordStr.charCodeAt(k) !== 48) {
+      for (; i < n; i++) {
+        const ch = coordStr.charCodeAt(i);
+        if (ch < 48 || ch > 57) break;
+        row = row * 10 + ch - 48;
+      }
+      if (i === n) return { colStr: coordStr.slice(0, k), col, row, coord: coordStr };
+    }
+  }
   const clean = String(coordStr).replace(/\$/g, '').trim();
   const m = clean.match(/^([A-Za-z]{1,3})(\d+)$/);
   if (!m) return null;
@@ -411,6 +437,7 @@ class FormulaEngine {
     this.indexCache = new Map(); // range key -> Map(criterionKey -> row offsets)
     this.colCache = new Map();   // range key -> values array
     this.usedRows = new Map();
+    this.tableRefs = new Map();  // structured references already worked out in this pass
   }
 
   // ---- dependency tracking (incremental recalculation)
@@ -496,9 +523,15 @@ class FormulaEngine {
     const sheet = this.sheetOf(sheetName);
     let max = 0;
     if (sheet && sheet.cells) {
-      for (const coord of Object.keys(sheet.cells)) {
-        const m = /(\d+)$/.exec(coord);
-        if (m) { const r = Number(m[1]); if (r > max) max = r; }
+      for (const coord in sheet.cells) {
+        let r = 0, unit = 1;
+        for (let i = coord.length - 1; i >= 0; i--) {
+          const ch = coord.charCodeAt(i);
+          if (ch < 48 || ch > 57) break;
+          r += (ch - 48) * unit;
+          unit *= 10;
+        }
+        if (r > max) max = r;
       }
     }
     this.usedRows.set(sheetName, max);
@@ -621,21 +654,78 @@ class FormulaEngine {
   }
 
   recalculateAll() {
+    this.beginPass();
+    this.settle();
+  }
+
+  // The same full recalculation in small pieces, so the page keeps answering meanwhile. Until it ends the
+  // cells show the value they had. Anything that needs the final values calls settle(), which finishes
+  // at once what is left (recalculateCells does it by itself; recalculateAll starts over).
+  // onDone runs once everything is calculated, always in a later task.
+  recalculateSoon(onDone, sliceMs = 8) {
+    if (onDone) (this.onDone || (this.onDone = [])).push(onDone);
+    this.beginPass();
+    const pass = this.pending;
+    const channel = new MessageChannel(); // no 4 ms wait between pieces, unlike setTimeout
+    channel.port1.onmessage = () => {
+      if (this.pending !== pass) { channel.port1.close(); return; } // finished or started over meanwhile
+      const until = performance.now() + sliceMs;
+      try {
+        do { if (pass.next().done) { channel.port1.close(); this.endPass(); return; } } while (performance.now() < until);
+      } finally { this.inPass = false; }
+      channel.port2.postMessage(0);
+    };
+    channel.port2.postMessage(0);
+  }
+
+  // runs fn when the recalculation going on ends
+  whenDone(fn) {
+    if (this.pending) (this.onDone || (this.onDone = [])).push(fn);
+    else setTimeout(fn, 0);
+  }
+
+  // finishes a recalculation in pieces, if there is one going on
+  settle() {
+    if (!this.pending) return;
+    const pass = this.pending;
+    try { while (!pass.next().done) { /* no pauses */ } } finally { this.inPass = false; }
+    this.endPass();
+  }
+
+  beginPass() {
+    this.pending = null;
     this.runHooks(null);
     this.resetPass();
     this.resetDeps();
     this.dirty = null;
     this.trustStored = false;
+    this.pending = this.passSteps();
+  }
+
+  endPass() {
+    this.pending = null;
+    this.trustStored = true;
+    const done = this.onDone;
+    this.onDone = null;
+    if (done) setTimeout(() => done.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }), 0);
+  }
+
+  * passSteps() {
     for (const [sheetName, sheet] of Object.entries(this.workbook.sheets)) {
-      if (!sheet.cells) continue;
-      for (const [coord, cell] of Object.entries(sheet.cells)) {
+      const cells = sheet.cells;
+      if (!cells) continue;
+      let seen = 0, calculated = 0;
+      this.inPass = true;
+      for (const coord of Object.keys(cells)) {
+        if ((++seen & 2047) === 0) { yield; this.inPass = true; }
+        const cell = cells[coord];
         if (!cell || !cell.f) continue;
         const p = parseCoord(coord);
         if (!p) continue;
         this.storeValue(cell, this.cellValue(sheetName, p.row, p.col));
+        if ((++calculated & 15) === 0) { yield; this.inPass = true; }
       }
     }
-    this.trustStored = true;
   }
 
   // Recalculates only what depends on the changed cells: `changes` = [[sheetName, coord], ...] whose
@@ -644,6 +734,7 @@ class FormulaEngine {
   // have changed (the changed ones and the formulas recalculated), or null when it recalculated everything.
   recalculateCells(changes) {
     if (!this.deps) { this.recalculateAll(); return null; }
+    this.settle();
     const changed = changes.map(([s, c]) => `${s}!${c}`);
     this.runHooks(changed); // hooks may change more cells: they add them to `changed`
     const dirty = new Set();
@@ -663,6 +754,7 @@ class FormulaEngine {
 
     this.resetPass();
     this.dirty = dirty;
+    this.inPass = true;
     try {
       for (const key of dirty) {
         const bang = key.lastIndexOf('!');
@@ -673,6 +765,7 @@ class FormulaEngine {
       }
     } finally {
       this.dirty = null;
+      this.inPass = false;
     }
     for (const key of changed) dirty.add(key);
     return dirty;
@@ -713,7 +806,16 @@ class FormulaEngine {
     return new RangeRef(s, node.r1, node.c1, node.r2, node.c2);
   }
 
+  // Table[Column] is the same range for every row of the sheet; Table[@Column] only changes its row
   resolveStructured(node, sheet, row) {
+    if (!this.inPass) return this.findStructured(node, sheet, row).range;
+    const key = `${node.table || ''}\u0001${node.table ? '' : sheet}\u0001${node.spec}`;
+    let hit = this.tableRefs.get(key);
+    if (!hit) { hit = this.findStructured(node, sheet, row); this.tableRefs.set(key, hit); }
+    return hit.thisRow ? new RangeRef(hit.range.sheet, row, hit.range.c1, row, hit.range.c2) : hit.range;
+  }
+
+  findStructured(node, sheet, row) {
     const tables = this.workbook.tables || {};
     let table = node.table ? tables[node.table] : null;
     if (!table && node.table) {
@@ -746,10 +848,10 @@ class FormulaEngine {
     let c1 = a.col, c2 = b.col;
     if (colNames.length === 1) c1 = c2 = colIndex(colNames[0]);
     else if (colNames.length >= 2) { c1 = colIndex(colNames[0]); c2 = colIndex(colNames[colNames.length - 1]); }
-    if (thisRow) return new RangeRef(table.sheet, row, c1, row, c2);
-    if (headers) return new RangeRef(table.sheet, headerRow, c1, headerRow, c2);
+    if (thisRow) return { thisRow: true, range: new RangeRef(table.sheet, row, c1, row, c2) };
+    if (headers) return { range: new RangeRef(table.sheet, headerRow, c1, headerRow, c2) };
     if (totals) throw ERR.REF;
-    return new RangeRef(table.sheet, all ? headerRow : headerRow + 1, c1, lastRow, c2);
+    return { range: new RangeRef(table.sheet, all ? headerRow : headerRow + 1, c1, lastRow, c2) };
   }
 
   evalAst(node, sheet, row, col) {

@@ -34,7 +34,7 @@
     const out = new Map();
     await Promise.all([...need].map(async k => {
       const [libro, hoja] = k.split('|');
-      const book = libro === app.getWorkbookKey() ? app.getWorkbook() : app.getCachedWorkbook(libro);
+      const book = libro === app.getWorkbookKey() ? app.getWorkbook() : await app.loadBook(libro);
       if (book && book.sheets && book.sheets[hoja]) { out.set(k, book.sheets[hoja]); return; }
       const f = fetched.get(k);
       if (f && Date.now() - f.at < 60000) { out.set(k, f.sheet); return; }
