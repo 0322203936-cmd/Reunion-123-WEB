@@ -151,8 +151,8 @@
     if (document.activeElement !== form.vol) { const vs = new Set(ws.map(volumen)); form.vol.value = vs.size === 1 ? [...vs][0] : ''; form.vol.placeholder = vs.size === 1 ? '' : 'varía'; }
     const grupos = []; for (const w of ws) { const g = grupos[grupos.length - 1], n = d.semanas[w].n; if (g && g.v === volumen(w)) g.b = n; else grupos.push({ a: n, b: n, v: volumen(w) }); }
     $('volSem').textContent = grupos.length > 1 ? grupos.map(g => `Sem ${g.a}${g.b === g.a ? '' : ` a ${g.b}`}: ${g.v}%`).join(', ') : '';
-    const tiene = new Map(), compro = new Map();
-    for (const [, , w, t, c, q] of d.filas) if (c >= 0 && ws.includes(w)) tiene.set(`${c}|${w}`, (tiene.get(`${c}|${w}`) || 0) + q);
+    const tiene = new Map(), compro = new Map(), firme = new Set();
+    for (const [, , w, t, c, q] of d.filas) if (c >= 0 && ws.includes(w)) { tiene.set(`${c}|${w}`, (tiene.get(`${c}|${w}`) || 0) + q); if (t === 'F' && q > 0) firme.add(c); }
     for (const [c, , w, q] of d.compro) if (ws.includes(w)) compro.set(c, (compro.get(c) || 0) + q);
     const tot = o => ws.reduce((a, w) => a + (o.w[w] || 0), 0);
     const ya = o => ws.reduce((a, w) => a + (tiene.get(`${o.c}|${w}`) || 0), 0);
@@ -167,7 +167,7 @@
       ${cs.map(o => {
         const c = d.clientes[o.c], mios = ws.filter(w => o.w[w] !== undefined), sis = mios.filter(w => incluido(o.c, w));
         const nadie = !automatico(o.c) && mios.every(w => aj[`inc|${c.nombre}|${d.semanas[w].sat}`] === undefined);
-        const sit = !mios.length && ya(o) ? 'Ya tiene pedido o estimado' : c.duda ? `<span class="duda">${esc(c.duda)}</span>` : c.activo ? 'Compra actualmente' : `<span class="duda">${c.ult ? `Sin pedidos desde ${fecha(c.ult)}` : 'Sin pedidos recientes'}</span>`;
+        const sit = !mios.length && ya(o) ? (firme.has(o.c) ? 'Ya tiene pedido' : 'Solo estimado') : c.duda ? `<span class="duda">${esc(c.duda)}</span>` : c.activo ? 'Compra actualmente' : `<span class="duda">${c.ult ? `Sin pedidos desde ${fecha(c.ult)}` : 'Sin pedidos recientes'}</span>`;
         return `<tr${o.c === sel.clientes ? ' class="sel"' : ''}><th scope="row"><button class="enlace" data-cliente="${o.c}" data-foco="c${o.c}">${esc(c.nombre)}</button></th><td>${N(compro.get(o.c) || 0)}</td><td>${ya(o) ? N(ya(o)) : '–'}</td>
           ${ws.map(w => o.w[w] !== undefined ? `<td class="sug">${o.tope[w] ? '<span title="Bajó porque el cliente ya pidió más en otra semana">* </span>' : ''}${N(o.w[w])}</td>` : tiene.get(`${o.c}|${w}`) ? `<td class="ya"><small>ya tiene</small>${N(tiene.get(`${o.c}|${w}`))}</td>` : '<td class="nada">–</td>').join('')}
           <td>${mios.length ? `<b>${N(tot(o))}</b>` : '–'}</td><td class="txt">${!mios.length ? '' : `<span class="sino" role="group" aria-label="¿Incluir a ${esc(c.nombre)}?"><button class="si" data-inc="1" data-c="${o.c}" data-foco="s${o.c}" aria-pressed="${sis.length === mios.length}">Sí</button><button class="no" data-inc="0" data-c="${o.c}" data-foco="n${o.c}" aria-pressed="${!sis.length && !nadie}">No</button></span>`}</td><td class="txt">${sit}</td></tr>`;
