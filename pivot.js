@@ -379,6 +379,27 @@
     return day < today && today - day < 7 && planWeek(day) === planWeek(today);
   }
 
+  // Weeks x FechaProduccion Orders filtered by order (No., customer, description): the flower's row keeps its real
+  //   dif (every order and all the supply); only its detail (+) shows what the filtered orders use.
+  //   Returns the view without those filters, or null when the flower's row is the filtered one as always
+  //   (no such filter, or it only leaves out supply, e.g. PRESUPUESTO).
+  const FLOWER_TOTAL_PIVOTS = new Set(['pv_weeks_orders']);
+  const ORDER_FIELDS = ['No.', 'Cust Name', 'Descripcion'];
+  function flowerTotalView(p, records) {
+    if (!FLOWER_TOTAL_PIVOTS.has(p.id) || !/^flor/i.test(String((p.rows || [])[0] || ''))) return null;
+    const only = { hidden: {}, filters: [] };
+    for (const f of ORDER_FIELDS) if (((p.hidden || {})[f] || []).length) only.hidden[f] = p.hidden[f];
+    only.filters = (p.filters || []).filter(f => f.selected && ORDER_FIELDS.includes(f.field));
+    if (!Object.keys(only.hidden).length && !only.filters.length) return null;
+    const keeps = recordFilter(only, false);
+    const isOrder = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
+    if (!records.some(rec => isOrder(rec) && !keeps(rec))) return null;
+    return {
+      ...p,
+      hidden: Object.fromEntries(Object.entries(p.hidden || {}).filter(([f]) => !ORDER_FIELDS.includes(f))),
+      filters: (p.filters || []).map(f => (ORDER_FIELDS.includes(f.field) ? { ...f, selected: null } : f))
+    };
+  }
   function passesFilters(p, rec, cut) { return recordFilter(p, cut)(rec); }
   // the same for many records: what the pivot keeps / hides is prepared once
   function recordFilter(p, cut) {
@@ -693,6 +714,21 @@
       });
     };
     const rowTree = buildTree(p, data, rowFields);
+    // filtered by order: the records of each flower shown, with all its orders, in the weeks shown
+    const wide = colFields.length && rowFields.length > 1 && compact && !valuesInRows ? flowerTotalView(p, records) : null;
+    const wideByFlower = new Map();
+    const wideAll = [];
+    if (wide) {
+      const flowers = new Set(rowTree.list.map(ch => itemKey(ch.value)));
+      const weeks = new Set(colTree.list.map(wk => itemKey(wk.value)));
+      for (const rec of reunionRecords(wide, records.filter(recordFilter(wide, cut)))) {
+        const k = itemKey(rec[rowFields[0]]);
+        if (!flowers.has(k) || !weeks.has(itemKey(rec[colFields[0]]))) continue;
+        if (!wideByFlower.has(k)) wideByFlower.set(k, []);
+        wideByFlower.get(k).push(rec);
+        wideAll.push(rec);
+      }
+    }
 
     // remanente: weeks (first column field) of this first-level row whose negative total is covered by
     // the previous consecutive week's positive total; its negative cells get cell.orange
@@ -862,8 +898,9 @@
             rr++;
           });
         } else {
-          emitValues(ch.records, style);
-          if (depth === 0) markCarry(ch.records, rr);
+          const own = (wide && depth === 0 && wideByFlower.get(itemKey(ch.value))) || ch.records;
+          emitValues(own, style);
+          if (depth === 0) markCarry(own, rr);
           if (depth === 0 && PANEL_PIVOTS.has(p.id) && colFields.length && grid[rr]) {
             columns.forEach((col, i) => {
               const cell = grid[rr][lab + i];
@@ -949,7 +986,7 @@
       put(rr, 0, T.grand, STYLE.grand);
       for (let c = 1; c < lab; c++) put(rr, c, '', STYLE.grand);
       if (!valuesInRows && valueList.length) {
-        columns.forEach((col, i) => put(rr, lab + i, col.group ? null : cellValue(data, col), STYLE.grand));
+        columns.forEach((col, i) => put(rr, lab + i, col.group ? null : cellValue(wide ? wideAll : data, col), STYLE.grand));
         if (reuCols) reuFillCols(rr, reuSeries(data, rowTree.list.reduce((t, ch) => t + reuMinOf(ch.value), 0)), STYLE.grand);
       }
       else columns.forEach((_, i) => put(rr, lab + i, '', STYLE.grand));
@@ -2081,7 +2118,8 @@
       : txt(rec.Distribuidor).toUpperCase() === 'COMPRA' ? 'comp' : 'cor');
     // an opened day's cell (Probando): its product, its day and what that column counts
     const want = { inv: 'inv', invraw: 'inv', cor: 'cor', bot: 'cor', comp: 'comp', req: 'req' }[info.measure];
-    const recs = reunionRecords(view, records.filter(recordFilter(view, st.cut))).filter(rec =>
+    const shown = flowerTotalView(view, records) || view; // the flower's row shows its real dif: its breakdown too
+    const recs = reunionRecords(shown, records.filter(recordFilter(shown, st.cut))).filter(rec =>
       itemKey(rec[rowField]) === itemKey(info.flor) && itemKey(rec[colField]) === itemKey(info.week)
       && (info.product === undefined || itemKey(rec[(view.rows || [])[1]]) === itemKey(info.product))
       && (info.day === undefined || itemKey(rec[(view.cols || [])[1]]) === itemKey(info.day))
