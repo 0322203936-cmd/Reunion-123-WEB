@@ -382,7 +382,7 @@
   // Weeks x FechaProduccion Orders filtered by order (No., customer, description): the flower's row keeps its real
   //   dif (every order and all the supply); only its detail (+) shows what the filtered orders use.
   //   Returns the view without those filters, or null when the flower's row is the filtered one as always
-  //   (no such filter, or it only leaves out supply, e.g. PRESUPUESTO).
+  //   (no such filter, it only leaves out supply, e.g. PRESUPUESTO, or Distribuidor leaves no supply).
   const FLOWER_TOTAL_PIVOTS = new Set(['pv_weeks_orders']);
   const ORDER_FIELDS = ['No.', 'Cust Name', 'Descripcion'];
   function flowerTotalView(p, records) {
@@ -394,11 +394,14 @@
     const keeps = recordFilter(only, false);
     const isOrder = rec => String(rec.STATUS ?? '').trim().toLowerCase() === 'requerimiento';
     if (!records.some(rec => isOrder(rec) && !keeps(rec))) return null;
-    return {
+    const wide = {
       ...p,
       hidden: Object.fromEntries(Object.entries(p.hidden || {}).filter(([f]) => !ORDER_FIELDS.includes(f))),
       filters: (p.filters || []).map(f => (ORDER_FIELDS.includes(f.field) ? { ...f, selected: null } : f))
     };
+    // Distribuidor with only customers: no supply to compare with, so the row stays the filtered one
+    const counts = recordFilter(wide, false);
+    return records.some(rec => !isOrder(rec) && counts(rec)) ? wide : null;
   }
   function passesFilters(p, rec, cut) { return recordFilter(p, cut)(rec); }
   // the same for many records: what the pivot keeps / hides is prepared once
@@ -2354,6 +2357,7 @@
       hoja: sheetName, corte: cut ? 'diario' : 'semanal', filtros,
       filas: (mine.rows || []).filter(f => f !== VALUES), columnas: (mine.cols || []).filter(f => f !== VALUES),
       desde_semana: mine.weekFrom && fields.includes(mine.weekFrom.field) ? currentWeek(mine) : null,
+      flor_real: !!flowerTotalView(mine, records), // filtered by order: the flower's row keeps its real dif
       valores: (mine.values || []).map(v => v.name || v.field), tabla, registros
     };
   }

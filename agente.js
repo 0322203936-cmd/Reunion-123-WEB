@@ -361,7 +361,9 @@ function vistaDe(t) {
     desde_semana: t.desde_semana == null ? undefined : t.desde_semana,
     filas_al_expandir: niveles(t.filas), columnas_al_expandir: niveles(t.columnas),
     filtros: Array.isArray(t.filtros) && t.filtros.length ? t.filtros : 'ninguno',
-    aviso: soloPedidos(t) ? 'Con estos filtros la tabla solo trae PEDIDOS (sin inventario, corte ni compra): sus negativos son pedidos, NO faltantes. Para saber qué falta usa plan_faltantes o sumar sobre Append.' : undefined
+    // filtrada por pedido o cliente (pivot.js flowerTotalView): el renglón de la flor no es la suma de su detalle
+    aviso: t.flor_real === true ? 'Está filtrada por pedido, cliente o descripción. El renglón de cada FLOR (primer nivel) y el Total general traen el dif REAL de esa flor en esas semanas, con TODOS los pedidos y la flor que deja el filtro Distribuidor: positivo sobra, negativo falta de verdad. Lo de adentro (al expandir) es solo lo que consume lo filtrado, y ya está descontado en el renglón de la flor: no lo restes otra vez ni digas que no cuadra. Para el dif real lee la tabla (tabla_en_pantalla sin filtros ni agrupar_por); con filtros o agrupar_por solo suma lo filtrado, o sea el consumo.'
+      : soloPedidos(t) ? 'Con estos filtros la tabla solo trae PEDIDOS (sin inventario, corte ni compra): sus negativos son pedidos, NO faltantes. Para saber qué falta usa plan_faltantes o sumar sobre Append.' : undefined
   };
 }
 function tablaTexto(ctx) {
