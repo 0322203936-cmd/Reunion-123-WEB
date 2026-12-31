@@ -11,7 +11,7 @@
 
   let d = null, aj = {};              // datos del servidor y ajustes guardados
   let sel = { clientes: null };
-  let rango = null, rangoOk = null;   // semanas escogidas en Desde y Hasta: [sábado, sábado] (null = las de la opción)
+  let rango = null, rangoOk = null;   // semanas escogidas en Desde y Hasta: [sábado, sábado] (null = las próximas 5)
   let verTotal = false;               // Total por flor: abierto o cerrado
   const abiertos = new Set();         // productos con su flor a la vista
   let filtro = null;                  // nombres escogidos en Cliente (null = todos); no se guarda
@@ -21,35 +21,35 @@
 
   // ------------------------------------------------------------ semanas
   const mas = (sat, n) => dia(sat, n * 7).toISOString().slice(0, 10);
-  // número de semana, igual que en Reunion: la semana ISO del lunes que sigue a ese sábado
-  const numSem = sat => { const j = dia(sat, 5), a = Date.UTC(j.getUTCFullYear(), 0, 1); return Math.floor((j - a) / 864e5 / 7) + 1; };
-  function satsBase() {
-    const v = form.ver.value || '5';
-    if (v === 'otra') { if (!form.otra.value) return []; const x = dia(form.otra.value); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 1) % 7); const s = x.toISOString().slice(0, 10); return [0, 1, 2].map(i => mas(s, i)); }
-    if (!d) return [];
-    return v === '5' ? d.semanas.slice(1, 6).map(w => w.sat) : d.eventos[+v.slice(1)].sats;
-  }
+  const sabado = s => dia(s, -((dia(s).getUTCDay() + 1) % 7)).toISOString().slice(0, 10); // sábado en que empieza la semana de esa fecha
   function satsVer() {
-    if (!rango) return satsBase();
+    if (!rango) return d ? d.semanas.slice(1, 6).map(w => w.sat) : [];
     const l = []; for (let s = rango[0]; s <= rango[1]; s = mas(s, 1)) l.push(s);
     return l;
   }
   function consulta() {
     const q = new URLSearchParams({ base: form.base.value, tipos: [...form.querySelectorAll('[name=tipo]:checked')].map(x => x.value).join(',') });
-    if (rango || form.ver.value === 'otra') q.set('otra', satsVer().join(','));
-    if (rango && form.ver.value.startsWith('e')) q.set('anio', satsVer().join(','));
+    if (rango) q.set('otra', satsVer().join(','));
     return String(q);
   }
-  // Desde y Hasta: solo semanas futuras y como máximo d.maxVer juntas
-  function pintarRango() {
-    const sats = satsVer(), hay = !!d.maxVer && sats.length > 0;
-    for (const l of form.querySelectorAll('.lbRango')) l.hidden = !hay;
-    if (!hay) return;
-    const a = sats[0], b = sats[sats.length - 1], prox = d.semanas[1].sat, op = (s, v) => `<option value="${s}"${s === v ? ' selected' : ''}>Sem ${numSem(s)}</option>`;
-    const desde = [], hasta = [];
-    for (let i = d.maxVer - 1; i >= 0; i--) { const s = mas(b, -i); if (s >= prox || s === a) desde.push(op(s, a)); }
-    for (let i = 0; i < d.maxVer; i++) hasta.push(op(mas(a, i), b));
-    form.desde.innerHTML = desde.join(''); form.hasta.innerHTML = hasta.join('');
+  // Desde y Hasta quedan en semanas completas, de sábado a viernes
+  function ponerFechas() {
+    const l = satsVer();
+    form.desde.value = l[0]; form.hasta.value = dia(l[l.length - 1], 6).toISOString().slice(0, 10);
+    const min = d.semanas[1].sat, max = dia(mas(d.semanas[0].sat, d.maxVer), 6).toISOString().slice(0, 10);
+    for (const i of [form.desde, form.hasta]) { i.setCustomValidity(''); i.min = min; i.max = max; }
+  }
+  // i: la fecha que se acaba de cambiar. Si se cruza con la otra, la otra se mueve a la misma semana
+  function aplicarFechas(i) {
+    if (!d || !(i.value >= '1000')) return; // todavía la están escribiendo
+    const mal = i.value < i.min ? `Escoge del ${fecha(i.min)} en adelante.` : i.value > i.max ? `Se puede ver hasta el ${fecha(i.max)}.` : '';
+    i.setCustomValidity(mal);
+    if (mal) { i.reportValidity(); return; }
+    const s = sabado(i.value), l = satsVer(), a = l[0], b = l[l.length - 1];
+    const nuevo = i === form.desde ? [s, b < s ? s : b] : [a > s ? s : a, s];
+    if (nuevo[0] === a && nuevo[1] === b) return ponerFechas();
+    rango = nuevo;
+    ponerFechas(); lista.scrollLeft = 0; cargar('Leyendo…');
   }
 
   // ------------------------------------------------------------ datos
@@ -63,11 +63,11 @@
       const x = await r.json();
       if (mio !== pedido) return;
       d = x; d.q = q; aj = x.ajustes; rangoOk = rango;
-      opciones(); estado(''); pintar();
+      if (!form.desde.value && !form.hasta.value) ponerFechas(); estado(''); pintar();
     } catch (e) {
       if (mio !== pedido) return;
-      estado(''); rango = rangoOk;
-      if (d) pintar();
+      estado('');
+      if (d) { if (rango !== rangoOk) { rango = rangoOk; ponerFechas(); } pintar(); }
       if (!d) lista.innerHTML = '<div class="vacio"><p>No se pudieron leer los datos.</p><p><button class="boton" data-otra>Intentar otra vez</button></p></div>';
       else estado('No se pudieron actualizar los datos. Se ven los anteriores.', 6000);
     }
@@ -88,13 +88,6 @@
     }
   }
 
-  function opciones() {
-    const s = form.ver, v = s.value || '5';
-    const nums = sats => { const n = sats.map(x => d.semanas.find(w => w.sat === x)?.n).filter(Boolean); return n.length && !d.maxVer ? ` (sem ${n[0]} a ${n[n.length - 1]})` : ''; };
-    s.innerHTML = `<option value="5">Próximas ${d.maxVer ? '' : '5 '}semanas${nums(d.semanas.slice(1, 6).map(w => w.sat))}</option>`
-      + d.eventos.map((e, i) => `<option value="e${i}">${esc(e.nombre)}${nums(e.sats)}</option>`).join('') + '<option value="otra">Otra fecha</option>';
-    s.value = v;
-  }
   // semanas (índices) de la lista de clientes
   function semanasVer() {
     return satsVer().map(x => d.semanas.findIndex(w => w.sat === x)).filter(i => i > 0);
@@ -111,12 +104,8 @@
   // ------------------------------------------------------------ pintar
   function pintar() {
     if (!d) return;
-    $('lbOtra').hidden = form.ver.value !== 'otra';
-    pintarRango();
     $('avisoTipo').hidden = !form.querySelector('[name=tipo][value=Estimado]').checked;
     const todos = clientesSin(semanasVer()), cs = filtro ? todos.filter(o => filtro.has(d.clientes[o.c].nombre)) : todos;
-    $('titulo').textContent = form.mostrar.value === 'todos' ? 'Clientes' : 'Clientes sin pedido';
-    $('nClientes').textContent = filtro ? `(${cs.length} de ${todos.length})` : `(${cs.length})`;
     const guarda = [lista.scrollTop, lista.scrollLeft, panel.scrollTop];
     const foco = document.activeElement?.dataset?.foco;
     verClientes(cs, todos.length);
@@ -274,17 +263,16 @@
     } else if (i.name === 'vol') {
       const ws = semanasVer(), v = numero(i, 300); if (v === null || !ws.length) { i.value = ws.length ? volumen(ws[0]) : 100; return; }
       guardar(Object.fromEntries(ws.map(w => [`vol|${d.semanas[w].sat}`, v === 100 ? null : v])));
-    } else if (i.name === 'ver') { rango = null; if (consulta() === d.q || (i.value === 'otra' && !form.otra.value)) { rangoOk = null; pintar(); } else cargar('Leyendo…'); if (i.value === 'otra') form.otra.focus(); }
-    else if (i.name === 'desde' || i.name === 'hasta') {
-      const s = satsVer(), b = satsBase(); rango = i.name === 'desde' ? [i.value, s[s.length - 1]] : [s[0], i.value];
-      if (rango[0] === b[0] && rango[1] === b[b.length - 1]) rango = null;
-      if (consulta() === d.q) { rangoOk = rango; pintar(); } else cargar('Leyendo…');
     }
     else if (i.name === 'mostrar') { lista.scrollTop = 0; pintar(); }
-    else if (i.name === 'otra') { rango = null; cargar('Leyendo…'); }
     else if (['base', 'tipo'].includes(i.name)) cargar('Leyendo…');
   });
-  form.addEventListener('submit', e => e.preventDefault());
+  form.addEventListener('submit', e => { e.preventDefault(); });
+  for (const i of [form.desde, form.hasta]) {
+    // espera un momento por si la fecha se escribe con el teclado
+    i.addEventListener('input', () => { i.setCustomValidity(''); clearTimeout(aplicarFechas.t); aplicarFechas.t = setTimeout(aplicarFechas, 500, i); });
+    i.addEventListener('blur', () => { if (d && (!i.value || !i.checkValidity())) ponerFechas(); });
+  }
   lista.innerHTML = '<p class="vacio">Leyendo pedidos e historial…</p>';
   cargar();
 })();

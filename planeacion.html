@@ -19,12 +19,11 @@
     </nav>
   </header>
 
-  <form class="controles" id="controles" autocomplete="off">
-    <h1><span id="titulo">Clientes sin pedido</span> <span id="nClientes"></span></h1>
-    <label>Semanas <select name="ver"></select></label>
-    <label id="lbOtra" hidden>Semana del <input type="date" name="otra"></label>
-    <label class="lbRango" hidden>Desde <select name="desde"></select></label>
-    <label class="lbRango" hidden>Hasta <select name="hasta"></select></label>
+  <form class="controles" id="controles" autocomplete="off" novalidate>
+    <fieldset class="rango" aria-label="Fecha de producción">
+      <label>Desde <input type="date" name="desde" required></label>
+      <label>Hasta <input type="date" name="hasta" required></label>
+    </fieldset>
     <label>Mostrar <select name="mostrar"><option value="faltan">Les falta pedido</option><option value="todos">Todos</option></select></label>
     <label>Basado en <select name="base">
       <option value="auto">Automático</option><option value="anio">Mismas fechas del año pasado</option><option value="reciente">Últimas 4 semanas</option></select></label>

@@ -14,7 +14,7 @@ const { clienteWholesale, esWholesale } = require('./clientesWholesale');
 
 const COL = Object.fromEntries(A.HEADERS.map((h, i) => [h, i]));
 const SEMANAS = 8;
-const MAX_VER = 8; // semanas que se pueden ver juntas (Desde / Hasta)
+const MAX_VER = 52; // hasta cuántas semanas adelante se puede ver (Desde / Hasta): un año, lo que cubre el historial
 const DIA = 86400000;
 const EXCEL0 = Date.UTC(1899, 11, 30) / DIA; // día 0 de Excel, contado en días desde 1970
 const norm = v => String(v ?? '').replace(/\s+/g, ' ').trim();

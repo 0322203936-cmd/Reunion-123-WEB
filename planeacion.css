@@ -16,8 +16,6 @@ button, input, select { font: inherit; color: inherit; }
 .barra a:hover { background: rgba(255, 255, 255, .16); }
 .barra a[aria-current] { background: #fff; color: #053a58; }
 
-.controles h1 { font-size: 18px; }
-
 .controles { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 52px; padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--linea); font-size: 13px; color: var(--gris); }
 .controles > label { display: flex; align-items: center; gap: 8px; }
 .controles select, .controles input[type=date], .controles input[type=number] { height: 34px; padding: 0 8px; border: 1px solid #9fb0bd; border-radius: 6px; background: #fff; color: var(--tinta); }
@@ -31,6 +29,8 @@ button, input, select { font: inherit; color: inherit; }
 .controles fieldset label:last-of-type span { border-radius: 0 6px 6px 0; }
 .controles input[type=radio]:checked + span { background: var(--azul); border-color: var(--azul); color: #fff; }
 .controles input[type=radio]:focus-visible + span { outline: 2px solid #1f6fa3; outline-offset: 2px; }
+.rango { gap: 8px 12px; flex-wrap: wrap; }
+.rango label { display: flex; align-items: center; gap: 8px; }
 .casillas { gap: 6px 12px; flex-wrap: wrap; color: var(--tinta); accent-color: var(--azul); }
 .casillas legend { color: var(--gris); margin-right: 0; }
 .casillas label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
